@@ -12,6 +12,7 @@ from typing import Iterable
 
 import fitz  # PyMuPDF
 
+from .extract_pdf import extract_extras, extract_pdf
 from .schemas import Span
 
 # --- Unicode invisible (T8) -------------------------------------------------
@@ -53,52 +54,20 @@ def _color_to_rgb(color: Iterable[float] | int | None) -> tuple[int, int, int] |
     return None
 
 
-# --- Couche texte PDF (M2) ----------------------------------------------------
+# --- Couche texte PDF (M2) : implémentation dans extract_pdf.py ----------------
 def extract_pdf_text(doc: fitz.Document) -> list[Span]:
-    """Un Span par entrée de `get_texttrace()` : texte + taille, couleur, mode, opacité, ordre."""
-    spans: list[Span] = []
-    for pno, page in enumerate(doc, start=1):
-        for i, tr in enumerate(page.get_texttrace()):
-            text = "".join(chr(c[0]) for c in tr["chars"])
-            if not text.strip():
-                continue
-            spans.append(
-                Span(
-                    id=f"p{pno}-t{i}",
-                    page=pno,
-                    text=text,
-                    bbox=tuple(tr["bbox"]),
-                    source="pdf_text",
-                    font_size_pt=float(tr["size"]),
-                    color_rgb=_color_to_rgb(tr.get("color")),
-                    render_mode=3 if tr["type"] == 3 else tr["type"],
-                    opacity=float(tr.get("opacity", 1.0)),
-                    draw_order=int(tr.get("seqno", i)),
-                )
-            )
-    return spans
+    """Spans `pdf_text` (ordre de lecture, attributs de rendu). Voir basira/extract_pdf.py."""
+    return extract_pdf(doc).spans
 
 
 def extract_metadata(doc: fitz.Document) -> list[Span]:
-    spans = []
-    for key, value in (doc.metadata or {}).items():
-        if isinstance(value, str) and value.strip() and key not in {"format", "encryption"}:
-            spans.append(Span(id=f"meta-{key}", page=0, text=value, bbox=(0, 0, 0, 0), source="metadata"))
-    return spans
+    """Métadonnées, XMP, fichiers joints, signets (source="metadata")."""
+    return [s for s in extract_extras(doc) if s.source == "metadata"]
 
 
 def extract_annotations_and_fields(doc: fitz.Document) -> list[Span]:
-    spans = []
-    for pno, page in enumerate(doc, start=1):
-        for i, annot in enumerate(page.annots() or []):
-            content = (annot.info or {}).get("content", "")
-            if content.strip():
-                spans.append(Span(id=f"p{pno}-a{i}", page=pno, text=content, bbox=tuple(annot.rect), source="annotation"))
-        for i, w in enumerate(page.widgets() or []):
-            value = w.field_value
-            if isinstance(value, str) and value.strip():
-                spans.append(Span(id=f"p{pno}-f{i}", page=pno, text=value, bbox=tuple(w.rect), source="form_field"))
-    return spans
+    """Contenu des annotations et champs de formulaire."""
+    return [s for s in extract_extras(doc) if s.source in {"annotation", "form_field"}]
 
 
 # --- Images : OCR renforcé (M3, T7) -------------------------------------------
