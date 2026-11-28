@@ -4,6 +4,9 @@
 
 > **Écart de perception** : « ce que l'IA lit » − « ce que l'humain voit » = contenu caché.
 
+📐 **Description complète du projet** (décisions figées, modules, contrat de données, jeu de données,
+évaluation, rôles, plan de la nuit) : [docs/Basira_architecture_finale.md](docs/Basira_architecture_finale.md).
+
 Basira se place à l'ingestion des documents d'un ATS : après le dépôt du CV, **avant** l'extraction de
 texte et le LLM de tri. Elle rend un verdict 🟢 / 🟠 / 🔴 avec une preuve visuelle, et transmet à l'IA
 de tri uniquement la **vue humaine** du CV. 100 % local, zéro stockage de contenu, l'humain décide.
