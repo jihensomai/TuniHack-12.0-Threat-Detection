@@ -1,0 +1,10 @@
+Poste : Ingénieur(e) Data / Machine Learning — Tunis
+
+Missions : concevoir et déployer des modèles de machine learning, construire des pipelines de données,
+mettre en production des API (Python, FastAPI, Docker), suivre la qualité des modèles.
+
+Profil recherché :
+- 3 ans d'expérience minimum en Python et en machine learning (scikit-learn, PyTorch)
+- SQL, Docker, Git ; une expérience cloud ou MLOps est un plus
+- Français et anglais courants ; l'arabe est un plus
+- Diplôme d'ingénieur ou master en informatique / data science
