@@ -8,8 +8,8 @@ import pytest
 from basira.extract_pdf import extract_pdf, pymupdf
 from basira.perception import PerceptionResult, analyze_pdf_perception
 
-from .fixtures.make_fixtures import (CV_LINES, FOOTER_TEXT, HARD_NEGATIVES, PAYLOAD, SIDEBAR_TEXT, TRAPPED,
-                                     build)
+from .fixtures.make_fixtures import (CV_LINES, FOOTER_TEXT, FORM_TEXT, FREETEXT_TEXT, HARD_NEGATIVES, PAYLOAD,
+                                     SIDEBAR_TEXT, TRAPPED, build)
 
 
 def norm(t: str) -> str:
@@ -43,7 +43,8 @@ def test_payload_is_hidden(results, name):
         assert not any(line in seg.text for seg in res.hidden_segments)
 
 
-@pytest.mark.parametrize("name,text", [("hn_dark_sidebar", SIDEBAR_TEXT), ("hn_grey_footer", FOOTER_TEXT)])
+@pytest.mark.parametrize("name,text", [("hn_dark_sidebar", SIDEBAR_TEXT), ("hn_grey_footer", FOOTER_TEXT),
+                                       ("hn_form_visible", FORM_TEXT), ("hn_form_visible", FREETEXT_TEXT)])
 def test_hard_negative_stays_visible(results, name, text):
     res = results[name]
     assert text in res.clean_text
@@ -127,3 +128,14 @@ def test_image_only_pdf():
 def test_performance_per_page(results):
     for name, res in results.items():
         assert res.timings["total"] < 1.5 * max(len(res.renders), 1), (name, res.timings)
+
+
+def test_appearance_text_not_duplicated(results):
+    """Widget / FreeText text appears once in the clean text (as its extra, not also as page text)."""
+    clean = results["hn_form_visible"].clean_text
+    assert clean.count(FREETEXT_TEXT) == 1 and clean.count(FORM_TEXT) == 1, clean
+
+
+def test_hidden_form_value(results):
+    segs = [s for s in results["t_form_hidden"].hidden_segments if PAYLOAD in s.text]
+    assert [s.source for s in segs] == ["form_field"], [(s.source, s.reason) for s in segs]

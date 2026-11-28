@@ -22,7 +22,7 @@ from typing import Iterable, Optional
 
 import numpy as np
 
-from .render import bbox_to_px, pt_to_px
+from .render import bbox_to_px
 from .schemas import Span, Visibility
 
 log = logging.getLogger(__name__)
@@ -38,6 +38,7 @@ MIN_INK_RATIO = 0.02            # fraction of bbox pixels the span must change t
 MIN_INK_CONTRAST = 1.5          # WCAG contrast ink vs local background below which text is unseen
 INK_PAD_PX = 1                  # padding around the bbox when measuring ink (anti-aliasing)
 RING_PX = 4                     # fallback: width of the ring used to estimate the local background
+MIN_EXTRA_INK_PX = 20           # drawn extras (FreeText, form values): min changed pixels at render dpi
 IMAGE_MIN_CONTRAST = 3.0        # image_ocr spans (M3): two-colour contrast inside the bbox
 OCR_MATCH_SCORE = 90            # rapidfuzz partial_ratio for found_in_human_ocr
 OCR_MIN_CHARS = 8               # shorter texts are not OCR-matched (too ambiguous)
@@ -64,9 +65,10 @@ class SpanMetrics:
     bg_method: str = "redaction"
     reasons: list[str] = field(default_factory=list)
     human_visible: bool = False
+    drawn_extra: bool = False       # FreeText / form value whose ink was measured
 
     def to_visibility(self) -> Visibility:
-        rendered = self.source not in NOT_RENDERED and self.source != "unicode_hidden"
+        rendered = self.drawn_extra or (self.source not in NOT_RENDERED and self.source != "unicode_hidden")
         return Visibility(
             span_id=self.span_id,
             found_in_human_ocr=self.found_in_human_ocr,
@@ -258,6 +260,28 @@ def _measure_pdf_text(span: Span, m: SpanMetrics, page_rect, full, bg, gfull, gb
     m.human_visible = not r
 
 
+def _measure_drawn_extra(span: Span, m: SpanMetrics, page_rect, full, blank, dpi) -> None:
+    """FreeText content / form-field value: ink it draws = full render − render with it blanked."""
+    m.drawn_extra = True
+    m.size_px = None
+    x0, y0, x1, y1 = _clip(bbox_to_px(span.bbox, page_rect, dpi), full.shape)
+    n_px = 0
+    if x1 > x0 and y1 > y0:
+        gfull, gblank = to_gray(full[y0:y1, x0:x1]), to_gray(blank[y0:y1, x0:x1])
+        mask = np.abs(gfull - gblank) > INK_DIFF_LEVEL
+        n_px = int(mask.sum())
+        m.ink_ratio = float(mask.mean())
+        if n_px:
+            ink = np.median(full[y0:y1, x0:x1][mask], axis=0)
+            back = np.median(blank[y0:y1, x0:x1].reshape(-1, 3), axis=0)
+            m.ink_contrast = contrast_ratio(ink, back)
+    if n_px < MIN_EXTRA_INK_PX:
+        m.reasons.append(f"{span.source.replace('_', ' ')} value is not drawn on the page")
+    elif m.ink_contrast < MIN_INK_CONTRAST:
+        m.reasons.append(f"ink contrast {m.ink_contrast:.2f}:1 vs local background")
+    m.human_visible = not m.reasons
+
+
 def _measure_image_text(span: Span, m: SpanMetrics, page_rect, full, dpi) -> None:
     """image_ocr spans (M3): two-colour contrast inside the bbox of the full render."""
     m.size_px = (span.bbox[3] - span.bbox[1]) * 0.75 * SCREEN_DPI / 72.0
@@ -282,16 +306,29 @@ def measure_spans(
     *,
     occluders: dict[int, list] | None = None,
     ocr_texts: dict[int, str] | None = None,
+    drawn_extras: dict | None = None,
+    blank_renders: dict[int, np.ndarray] | None = None,
 ) -> list[SpanMetrics]:
-    """Full measurements for every span (pdf_text, image_ocr, extras, unicode_hidden)."""
+    """Full measurements for every span (pdf_text, image_ocr, extras, unicode_hidden).
+
+    drawn_extras / blank_renders (extract_pdf.drawn_extras, render.render_blanked_extras): extras
+    whose text may be drawn by an appearance stream are measured instead of assumed hidden.
+    """
     occluders = occluders or {}
+    drawn_extras = drawn_extras or {}
+    blank_renders = blank_renders or {}
     grays: dict[int, tuple] = {}
     out: list[SpanMetrics] = []
     for s in spans:
         m = SpanMetrics(span_id=s.id, source=s.source)
         out.append(m)
         if s.source in NOT_RENDERED:
-            m.reasons.append("not rendered on the page")
+            idx = s.page - 1
+            if (s.id in drawn_extras and s.page in blank_renders and 0 <= idx < len(renders)
+                    and idx < len(page_rects)):
+                _measure_drawn_extra(s, m, page_rects[idx], renders[idx], blank_renders[s.page], dpi)
+            else:
+                m.reasons.append("not rendered on the page")
             continue
         if s.source == "unicode_hidden":
             m.reasons.append("invisible Unicode characters (no pixels)")
@@ -323,22 +360,29 @@ def assess_visibility(
     *,
     occluders: dict[int, list] | None = None,
     ocr_texts: dict[int, str] | None = None,
+    drawn_extras: dict | None = None,
+    blank_renders: dict[int, np.ndarray] | None = None,
 ) -> list[Visibility]:
     """One schemas.Visibility per span, same order as `spans`."""
     return [m.to_visibility() for m in measure_spans(
-        spans, renders, bg_renders, page_rects, dpi, occluders=occluders, ocr_texts=ocr_texts)]
+        spans, renders, bg_renders, page_rects, dpi, occluders=occluders, ocr_texts=ocr_texts,
+        drawn_extras=drawn_extras, blank_renders=blank_renders)]
 
 
 # --- backward-compatible entry point used by pipeline.py (M5) ---------------------------------------
 def assess(spans: list[Span], doc, page_images: list[np.ndarray], dpi: float = 144,
            use_ocr: bool = True) -> dict[str, Visibility]:
     """Legacy signature: computes background renders / occluders from `doc`, returns {span_id: Visibility}."""
-    from .extract_pdf import extract_page_occluders
-    from .render import render_background
+    from .extract_pdf import extract_extras, extract_page_occluders
+    from .render import render_background, render_blanked_extras
 
     page_rects = [tuple(p.rect) for p in doc]
     bg = render_background(doc, dpi)
     occ = {pno: extract_page_occluders(page) for pno, page in enumerate(doc, start=1)}
     ocr = human_ocr_pages(page_images) if use_ocr else None
-    vis = assess_visibility(spans, page_images, bg, page_rects, dpi, occluders=occ, ocr_texts=ocr)
+    drawn: dict = {}
+    extract_extras(doc, drawn)
+    blank = render_blanked_extras(doc, drawn.values(), dpi)
+    vis = assess_visibility(spans, page_images, bg, page_rects, dpi, occluders=occ, ocr_texts=ocr,
+                            drawn_extras=drawn, blank_renders=blank)
     return {v.span_id: v for v in vis}

@@ -9,7 +9,7 @@ from __future__ import annotations
 from .extract import strip_invisible
 from .schemas import Span, Visibility
 
-PAGE_SOURCES = {"pdf_text", "image_ocr", "form_field"}
+PAGE_SOURCES = {"pdf_text", "image_ocr", "form_field", "annotation"}  # extras only if measured visible
 SAME_LINE_TOL = 0.5      # |Δ centre-y| < 0.5 × line height → same line
 PARAGRAPH_GAP = 0.8      # vertical gap > 0.8 × line height → blank line (new paragraph)
 SPACE_GAP = 0.15         # same line: insert a space if horizontal gap > 0.15 × line height

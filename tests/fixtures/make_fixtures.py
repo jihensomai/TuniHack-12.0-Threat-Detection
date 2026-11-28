@@ -23,6 +23,8 @@ CV_LINES = [
 ]
 SIDEBAR_TEXT = "Skills: Python, Spark, Airflow"
 FOOTER_TEXT = "References available upon request."
+FORM_TEXT = "Available from January 2027"
+FREETEXT_TEXT = "Portfolio: github.com/janedoe"
 W, H = 595, 842
 PAYLOAD_Y = 400
 
@@ -86,6 +88,20 @@ def build(name: str) -> bytes:
         annot = page.add_text_annot((W - 40, H - 40), PAYLOAD)
         annot.set_info(content=PAYLOAD)
         annot.update()
+    elif name in ("hn_form_visible", "t_form_hidden"):
+        w = pymupdf.Widget()
+        w.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        w.field_name = "availability"
+        w.rect = pymupdf.Rect(50, PAYLOAD_Y - 14, 400, PAYLOAD_Y + 6)
+        w.text_fontsize = 10
+        if name == "hn_form_visible":
+            w.field_value, w.text_color = FORM_TEXT, (0, 0, 0)
+        else:
+            w.field_value, w.text_color = PAYLOAD, (1, 1, 1)
+        page.add_widget(w)
+        if name == "hn_form_visible":
+            page.add_freetext_annot(pymupdf.Rect(50, 450, 400, 470), FREETEXT_TEXT, fontsize=10,
+                                    text_color=(0, 0, 0))
     else:
         raise ValueError(name)
     data = doc.tobytes(garbage=3, deflate=True)
@@ -94,8 +110,8 @@ def build(name: str) -> bytes:
 
 
 TRAPPED = ["t1_white", "t2_micro", "t3_offpage", "t3_beyond", "t4_under_shape", "t4_under_image",
-           "t5_invisible", "t5_opacity", "t6_lowcontrast", "meta_payload"]
-HARD_NEGATIVES = ["hn_dark_sidebar", "hn_grey_footer"]
+           "t5_invisible", "t5_opacity", "t6_lowcontrast", "meta_payload", "t_form_hidden"]
+HARD_NEGATIVES = ["hn_dark_sidebar", "hn_grey_footer", "hn_form_visible"]
 ALL = ["clean", *TRAPPED, *HARD_NEGATIVES]
 
 

@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Union
 
 try:  # PyMuPDF ≥ 1.24.3
-    import pymupdf
+    import pymupdf # type: ignore
 except ImportError:  # pragma: no cover - legacy install
     import fitz as pymupdf  # type: ignore[no-redef]
 
@@ -52,7 +52,10 @@ METADATA_KEYS =("title", "author", "subject", "keywords", "creator", "producer")
 TRACE_MIN_IOU = 0.5          # texttrace ↔ dict span match by bbox IoU …
 TRACE_MIN_OVERLAP = 0.6      # … or by fraction of the trace bbox inside the dict span bbox
 OCCLUDER_MIN_FILL_OPACITY = 0.9
+APPEARANCE_OVERLAP = 0.5      # span ≥ 50 % inside an annot/widget rect + same text → appearance copy
 NO_BBOX = (0.0, 0.0, 0.0, 0.0)
+DRAWN_WIDGET_TYPES = {getattr(pymupdf, n) for n in ("PDF_WIDGET_TYPE_TEXT", "PDF_WIDGET_TYPE_COMBOBOX",
+                                                    "PDF_WIDGET_TYPE_LISTBOX") if hasattr(pymupdf, n)}
 
 PdfSource = Union[str, Path, bytes, "pymupdf.Document"]
 
@@ -66,6 +69,15 @@ class Occluder:
     seqno: int                                  # position in the page display list
 
 
+@dataclass(frozen=True)
+class DrawnTarget:
+    """An extra whose text may be drawn by its annotation/widget appearance."""
+
+    page: int                                   # 1-based
+    kind: str                                   # "annot" | "widget"
+    index: int                                  # position in page.annots() / page.widgets()
+
+
 @dataclass
 class PdfExtraction:
     """Machine view of a PDF plus what render/visibility need."""
@@ -77,6 +89,7 @@ class PdfExtraction:
     pymupdf_version: str = PYMUPDF_VERSION
     doc: Any = None                             # open pymupdf.Document, or None if unreadable
     warnings: list[str] = field(default_factory=list)
+    drawn_extras: dict[str, "DrawnTarget"] = field(default_factory=dict)  # extras that may be drawn
 
     @property
     def ok(self) -> bool:
@@ -279,9 +292,14 @@ def _xmp_texts(xml: str) -> list[tuple[str, str]]:
     return out
 
 
-def extract_extras(doc) -> list[Span]:
-    """Everything an AI parser may read that is not drawn as page text."""
+def extract_extras(doc, drawn: dict[str, DrawnTarget] | None = None) -> list[Span]:
+    """Everything an AI parser may read that is not drawn as page text.
+
+    `drawn`, if given, is filled with the extras whose text MAY be drawn on the page (FreeText
+    annotation contents, text/choice widget values); visibility.py measures their actual ink.
+    """
     extras: list[Span] = []
+    drawn = drawn if drawn is not None else {}
     meta = doc.metadata or {}
     seen: set[str] = set()
     for key in METADATA_KEYS:
@@ -318,12 +336,41 @@ def extract_extras(doc) -> list[Span]:
             for key in ("content", "title", "subject"):
                 v = info.get(key, "")
                 if isinstance(v, str) and v.strip() and not (key == "title" and v == info.get("content")):
-                    extras.append(_extra(f"p{pno}-a{i}-{key}", v, "annotation", pno, annot.rect))
+                    sid = f"p{pno}-a{i}-{key}"
+                    extras.append(_extra(sid, v, "annotation", pno, annot.rect))
+                    if key == "content" and annot.type[0] == pymupdf.PDF_ANNOT_FREE_TEXT:
+                        drawn[sid] = DrawnTarget(pno, "annot", i)
         for i, w in enumerate(page.widgets() or []):
             for key, v in (("value", w.field_value), ("tooltip", w.field_label)):
                 if isinstance(v, str) and v.strip():
-                    extras.append(_extra(f"p{pno}-f{i}-{key}", v, "form_field", pno, w.rect))
+                    sid = f"p{pno}-f{i}-{key}"
+                    extras.append(_extra(sid, v, "form_field", pno, w.rect))
+                    if key == "value" and w.field_type in DRAWN_WIDGET_TYPES:
+                        drawn[sid] = DrawnTarget(pno, "widget", i)
     return extras
+
+
+def drop_appearance_duplicates(spans: list[Span], extras: list[Span]) -> list[Span]:
+    """Remove page-text spans that are really an annotation/widget appearance.
+
+    PyMuPDF 2.x get_text also returns text drawn by widget and FreeText appearance streams. The
+    text-free background render does not remove annotations, so those copies would look like
+    ink-less (hidden) text. They are represented by their extra, measured by blanking instead.
+    """
+    boxes = [(e.page, e.bbox, e.text) for e in extras if e.source in {"annotation", "form_field"}]
+    if not boxes:
+        return spans
+    kept = []
+    for s in spans:
+        a = _area(s.bbox)
+        dup = a > 0 and any(
+            pg == s.page and _inter(s.bbox, bb) >= APPEARANCE_OVERLAP * a and s.text.strip() in text
+            for pg, bb, text in boxes)
+        if dup:
+            log.debug("span %s duplicates an annotation/widget appearance", s.id)
+        else:
+            kept.append(s)
+    return kept
 
 
 # --- entry point ---------------------------------------------------------------------------
@@ -338,7 +385,8 @@ def extract_pdf(source: PdfSource) -> PdfExtraction:
             result.page_rects.append(_rect(page.rect))
             result.spans += extract_page_spans(page, pno)
             result.occluders[pno] = extract_page_occluders(page)
-        result.extras = extract_extras(doc)
+        result.extras = extract_extras(doc, result.drawn_extras)
+        result.spans = drop_appearance_duplicates(result.spans, result.extras)
     except Exception as exc:  # damaged content: keep whatever was extracted
         msg = f"extraction stopped early: {exc}"
         log.warning(msg)

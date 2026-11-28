@@ -103,3 +103,44 @@ def render_background(doc, dpi: float = DEFAULT_DPI) -> list[np.ndarray | None]:
         copy.close()
     log.debug("background render: %s", BG_METHOD_REDACT)
     return out
+
+
+def render_blanked_extras(doc, targets, dpi: float = DEFAULT_DPI) -> dict[int, np.ndarray]:
+    """Renders of the pages holding `targets` (extract_pdf.DrawnTarget) with those values blanked.
+
+    Diffing this against the full render isolates exactly the pixels a FreeText annotation or a
+    form-field value draws: an extra that changes no pixels is not seen. Works on an in-memory
+    copy; pages that cannot be processed are left out (the caller then treats the extra as hidden).
+    """
+    by_page: dict[int, list] = {}
+    for t in targets:
+        by_page.setdefault(t.page, []).append(t)
+    if not by_page:
+        return {}
+    try:
+        copy = pymupdf.open("pdf", doc.tobytes())
+    except Exception as exc:
+        log.warning("blanked render: cannot copy document (%s)", exc)
+        return {}
+    out: dict[int, np.ndarray] = {}
+    try:
+        for pno, ts in by_page.items():
+            try:
+                page = copy[pno - 1]
+                annots = list(page.annots() or [])
+                widgets = list(page.widgets() or [])
+                for t in ts:
+                    if t.kind == "widget" and t.index < len(widgets):
+                        w = widgets[t.index]
+                        w.field_value = ""
+                        w.update()
+                    elif t.kind == "annot" and t.index < len(annots):
+                        # set_info(content="") does not regenerate a FreeText appearance (2.2):
+                        # remove the annotation instead.
+                        page.delete_annot(annots[t.index])
+                out[pno] = render_page(copy[pno - 1], dpi)
+            except Exception as exc:
+                log.warning("blanked render failed on page %s: %s", pno, exc)
+    finally:
+        copy.close()
+    return out

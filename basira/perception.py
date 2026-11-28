@@ -20,7 +20,7 @@ import numpy as np
 
 from .extract_pdf import PYMUPDF_VERSION, PdfSource, extract_pdf
 from .gap import HiddenSegment, find_hidden_segments
-from .render import DEFAULT_DPI, bbox_to_px, render_background, render_pages
+from .render import DEFAULT_DPI, bbox_to_px, render_background, render_blanked_extras, render_pages
 from .sanitize import human_view_text
 from .schemas import Span, Visibility
 from .visibility import SpanMetrics, human_ocr_pages, measure_spans
@@ -74,6 +74,7 @@ def analyze_pdf_perception(source: PdfSource, dpi: float = DEFAULT_DPI, use_ocr:
         t1 = time.perf_counter()
         res.bg_renders = render_background(ext.doc, dpi)
         t["render_background"] = time.perf_counter() - t1
+        blank = render_blanked_extras(ext.doc, ext.drawn_extras.values(), dpi)
         if any(b is None for b in res.bg_renders):
             res.warnings.append("background render unavailable on some pages: local estimate used")
 
@@ -86,13 +87,14 @@ def analyze_pdf_perception(source: PdfSource, dpi: float = DEFAULT_DPI, use_ocr:
         t1 = time.perf_counter()
         page_spans = res.spans + list(extra_spans or [])
         res.metrics = measure_spans(page_spans + res.extras, res.renders, res.bg_renders, res.page_rects,
-                                    dpi, occluders=ext.occluders, ocr_texts=ocr)
+                                    dpi, occluders=ext.occluders, ocr_texts=ocr,
+                                    drawn_extras=ext.drawn_extras, blank_renders=blank)
         res.visibilities = [m.to_visibility() for m in res.metrics]
         t["visibility"] = time.perf_counter() - t1
 
         t1 = time.perf_counter()
         res.hidden_segments = find_hidden_segments(page_spans, res.extras, res.visibilities, res.metrics)
-        res.clean_text = human_view_text(page_spans, res.visibilities)
+        res.clean_text = human_view_text(page_spans + res.extras, res.visibilities)
         t["gap_sanitize"] = time.perf_counter() - t1
     except Exception as exc:  # never crash the caller on a weird PDF
         log.exception("perception failed")
