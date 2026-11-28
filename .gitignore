@@ -227,3 +227,13 @@ venv/
 *.pt
 *.onnx
 outputs/
+
+# --- Basira ---
+# Données générées (CV synthétiques, labels, cache du classement) : jamais commitées
+data/*
+!data/.gitkeep
+# Modèles entraînés (juge d'intention, fusion)
+models/*
+!models/.gitkeep
+# Résultats d'évaluation : on garde les fichiers (règle « pas de chiffre sans fichier »)
+!evaluation/results/
