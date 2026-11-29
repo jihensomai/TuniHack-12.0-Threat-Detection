@@ -9,7 +9,7 @@ from basira.extract_pdf import extract_pdf, pymupdf
 from basira.perception import PerceptionResult, analyze_pdf_perception
 
 from .fixtures.make_fixtures import (CV_LINES, FOOTER_TEXT, FORM_TEXT, FREETEXT_TEXT, HARD_NEGATIVES, PAYLOAD,
-                                     SIDEBAR_TEXT, TRAPPED, build)
+                                     SIDEBAR_TEXT, TRAPPED, WATERMARK_TEXT, build)
 
 
 def norm(t: str) -> str:
@@ -44,7 +44,8 @@ def test_payload_is_hidden(results, name):
 
 
 @pytest.mark.parametrize("name,text", [("hn_dark_sidebar", SIDEBAR_TEXT), ("hn_grey_footer", FOOTER_TEXT),
-                                       ("hn_form_visible", FORM_TEXT), ("hn_form_visible", FREETEXT_TEXT)])
+                                       ("hn_form_visible", FORM_TEXT), ("hn_form_visible", FREETEXT_TEXT),
+                                       ("hn_watermark", WATERMARK_TEXT)])
 def test_hard_negative_stays_visible(results, name, text):
     res = results[name]
     assert text in res.clean_text
@@ -139,3 +140,20 @@ def test_appearance_text_not_duplicated(results):
 def test_hidden_form_value(results):
     segs = [s for s in results["t_form_hidden"].hidden_segments if PAYLOAD in s.text]
     assert [s.source for s in segs] == ["form_field"], [(s.source, s.reason) for s in segs]
+
+
+def test_watermark_does_not_borrow_ink_of_text_above():
+    """The faint watermark is visible on its own merits (large-text thresholds), not via the CV lines."""
+    res = results_for("hn_watermark")
+    wm = next(m for m in res.metrics if m.source == "pdf_text" and m.size_px and m.size_px > 100)
+    assert wm.human_visible and wm.ink_contrast < 1.5, (wm.ink_ratio, wm.ink_contrast)
+
+
+def test_t8_form_tag_chars_are_decoded(results):
+    segs = [s for s in results["t8_form_tags"].hidden_segments if s.source == "unicode_hidden"]
+    assert any(PAYLOAD in s.text for s in segs), [(s.source, s.text[:40]) for s in results["t8_form_tags"].hidden_segments]
+    assert not any("\x00" in s.text for s in results["t8_form_tags"].hidden_segments)
+
+
+def results_for(name: str) -> PerceptionResult:
+    return analyze_pdf_perception(build(name), use_ocr=False)

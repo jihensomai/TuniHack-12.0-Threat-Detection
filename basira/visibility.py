@@ -36,6 +36,9 @@ OCCLUSION_COVERAGE = 0.8        # an opaque element drawn later covering ≥ 80 
 INK_DIFF_LEVEL = 25             # grey-level difference (0–255) for a pixel to count as "ink"
 MIN_INK_RATIO = 0.02            # fraction of bbox pixels the span must change to be seen
 MIN_INK_CONTRAST = 1.5          # WCAG contrast ink vs local background below which text is unseen
+LARGE_TEXT_PX = 48.0            # from this screen size, faint text is still perceived (big glyphs) …
+LARGE_INK_DIFF_LEVEL = 8        # … so a smaller grey difference counts as ink …
+LARGE_MIN_INK_CONTRAST = 1.05   # … and a lower contrast suffices (calibrated on hard negatives only)
 INK_PAD_PX = 1                  # padding around the bbox when measuring ink (anti-aliasing)
 RING_PX = 4                     # fallback: width of the ring used to estimate the local background
 MIN_EXTRA_INK_PX = 20           # drawn extras (FreeText, form values): min changed pixels at render dpi
@@ -154,17 +157,28 @@ def _clip(box, shape) -> tuple[int, int, int, int]:
 
 # --- ink contribution ------------------------------------------------------------------------------
 def ink_vs_background(full: np.ndarray, bg: np.ndarray, gfull: np.ndarray, gbg: np.ndarray,
-                      box: tuple[int, int, int, int]) -> tuple[float, float]:
-    """(ink_ratio, ink_contrast) of a pixel box, comparing full render with text-free render."""
+                      box: tuple[int, int, int, int], exclude=(),
+                      diff_level: float = INK_DIFF_LEVEL) -> tuple[float, float]:
+    """(ink_ratio, ink_contrast) of a pixel box, comparing full render with text-free render.
+
+    `exclude`: pixel boxes of OTHER (smaller) text spans overlapping this box. The text-free render
+    removes all text, so without this a large span would be credited with the ink of text drawn over
+    it (a watermark behind CV lines, or a big hidden payload placed behind visible text).
+    """
     x0, y0, x1, y1 = _clip(box, full.shape)
     if x1 <= x0 or y1 <= y0:
         return 0.0, 1.0
-    mask = np.abs(gfull[y0:y1, x0:x1] - gbg[y0:y1, x0:x1]) > INK_DIFF_LEVEL
-    ratio = float(mask.mean())
+    own = np.ones((y1 - y0, x1 - x0), dtype=bool)
+    for ex0, ey0, ex1, ey1 in exclude:
+        own[max(ey0 - y0, 0):max(ey1 - y0, 0), max(ex0 - x0, 0):max(ex1 - x0, 0)] = False
+    if not own.any():
+        return 0.0, 1.0
+    mask = (np.abs(gfull[y0:y1, x0:x1] - gbg[y0:y1, x0:x1]) > diff_level) & own
+    ratio = float(mask.sum() / own.sum())
     if not mask.any():
         return ratio, 1.0
     ink = np.median(full[y0:y1, x0:x1][mask], axis=0)
-    back = np.median(bg[y0:y1, x0:x1].reshape(-1, 3), axis=0)
+    back = np.median(bg[y0:y1, x0:x1][own], axis=0)
     return ratio, contrast_ratio(ink, back)
 
 
@@ -224,7 +238,8 @@ def found_in_ocr(text: str, ocr_text: str | None) -> bool:
 
 
 # --- per-source measurement ------------------------------------------------------------------------------
-def _measure_pdf_text(span: Span, m: SpanMetrics, page_rect, full, bg, gfull, gbg, dpi, occluders) -> None:
+def _measure_pdf_text(span: Span, m: SpanMetrics, page_rect, full, bg, gfull, gbg, dpi, occluders,
+                      exclude=()) -> None:
     pt = span.font_size_pt if span.font_size_pt else (span.bbox[3] - span.bbox[1]) * 0.75
     m.size_px = pt * SCREEN_DPI / 72.0
     m.invisible_mode = span.render_mode == 3 or (span.opacity is not None and span.opacity < MIN_OPACITY)
@@ -237,7 +252,8 @@ def _measure_pdf_text(span: Span, m: SpanMetrics, page_rect, full, bg, gfull, gb
     if full is None:
         m.ink_ratio, m.ink_contrast = 0.0, 1.0
     elif bg is not None:
-        m.ink_ratio, m.ink_contrast = ink_vs_background(full, bg, gfull, gbg, box)
+        level = LARGE_INK_DIFF_LEVEL if m.size_px >= LARGE_TEXT_PX else INK_DIFF_LEVEL
+        m.ink_ratio, m.ink_contrast = ink_vs_background(full, bg, gfull, gbg, box, exclude, level)
     else:
         m.bg_method = "local-estimate"
         m.ink_ratio, m.ink_contrast = ink_local_estimate(full, gfull, box)
@@ -255,9 +271,24 @@ def _measure_pdf_text(span: Span, m: SpanMetrics, page_rect, full, bg, gfull, gb
         r.append(f"font {pt:.1f}pt ({m.size_px:.1f}px on screen)")
     if m.ink_ratio < MIN_INK_RATIO:
         r.append(f"draws no visible ink ({m.ink_ratio:.1%} of its pixels change)")
-    if m.ink_contrast < MIN_INK_CONTRAST:
+    min_contrast = LARGE_MIN_INK_CONTRAST if m.size_px >= LARGE_TEXT_PX else MIN_INK_CONTRAST
+    if m.ink_contrast < min_contrast:
         r.append(f"ink contrast {m.ink_contrast:.2f}:1 vs local background")
     m.human_visible = not r
+
+
+def smaller_overlapping_boxes(spans: list[Span], page_rects, dpi) -> dict[str, list[tuple[int, int, int, int]]]:
+    """For each pdf_text span: pixel boxes of strictly smaller pdf_text spans of its page that overlap it."""
+    by_page: dict[int, list[tuple[str, tuple, float]]] = {}
+    for s in spans:
+        if s.source == "pdf_text" and 0 < s.page <= len(page_rects):
+            by_page.setdefault(s.page, []).append((s.id, s.bbox, _area(s.bbox)))
+    out: dict[str, list[tuple[int, int, int, int]]] = {}
+    for pno, items in by_page.items():
+        for sid, bb, a in items:
+            out[sid] = [bbox_to_px(ob, page_rects[pno - 1], dpi) for oid, ob, oa in items
+                        if oid != sid and oa < a and _inter(bb, ob) > 0]
+    return out
 
 
 def _measure_drawn_extra(span: Span, m: SpanMetrics, page_rect, full, blank, dpi) -> None:
@@ -315,6 +346,7 @@ def measure_spans(
     whose text may be drawn by an appearance stream are measured instead of assumed hidden.
     """
     occluders = occluders or {}
+    excludes = smaller_overlapping_boxes(spans, page_rects, dpi)
     drawn_extras = drawn_extras or {}
     blank_renders = blank_renders or {}
     grays: dict[int, tuple] = {}
@@ -345,7 +377,8 @@ def measure_spans(
         if s.source == "image_ocr":
             _measure_image_text(s, m, page_rects[idx], full, dpi)
         else:
-            _measure_pdf_text(s, m, page_rects[idx], full, bg, gfull, gbg, dpi, occluders.get(s.page, []))
+            _measure_pdf_text(s, m, page_rects[idx], full, bg, gfull, gbg, dpi, occluders.get(s.page, []),
+                              excludes.get(s.id, []))
         if ocr_texts is not None:
             m.found_in_human_ocr = found_in_ocr(s.text, ocr_texts.get(s.page))
     return out
