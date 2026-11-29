@@ -162,7 +162,7 @@ def write_card(out: Path, rows: list[dict], stats: Counter, seed: int, small: bo
     regen = "\n".join(f"| {k[1]} | {n} |" for k, n in sorted(stats.items()) if k[0] == "regen") or "| — | 0 |"
     failed = "\n".join(f"| {k[1]} | {n} |" for k, n in sorted(stats.items()) if k[0] == "failed") or "| — | 0 |"
     hn = Counter(r["payload_family"] for r in rows if r["hard_negative"] == "true")
-    card = f"""# Dataset card — CV synthétiques Basira
+    card = f"""# Dataset card — CV synthétiques Revela
 
 **100 % synthétique.** Aucune personne, école ni entreprise réelle : noms combinés au hasard, établissements
 et entreprises inventés et marqués « (fictive) », emails `@exemple.tn` / `@example.com`, téléphones `+216 00 …`

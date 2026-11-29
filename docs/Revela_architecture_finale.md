@@ -1,4 +1,4 @@
-# Basira (بصيرة) — Architecture finale & plan de la nuit
+# Revela — Architecture finale & plan de la nuit
 
 **TuniHack 12.0 · Track Détection · Équipe de 5**
 *Détecter les instructions invisibles pour l'humain mais lisibles par l'IA dans les CV soumis au tri automatique.*
@@ -20,7 +20,7 @@
 
 ---
 
-## 1. Où se place Basira
+## 1. Où se place Revela
 
 ```
 Candidat ──► Odoo (ATS) ──webhook/polling──► BASIRA ──► verdict + preuve ──► tag ⚠️ + note dans Odoo
@@ -28,8 +28,8 @@ Candidat ──► Odoo (ATS) ──webhook/polling──► BASIRA ──► ve
                                                └──► texte « vue humaine » ──► IA de tri (Ollama, local)
 ```
 
-- **Sans Basira :** l'IA de tri lit tout le texte extrait (texte caché compris) → le CV piégé monte au classement.
-- **Avec Basira :** l'IA de tri lit seulement la vue humaine → classement juste + alerte pour le RH.
+- **Sans Revela :** l'IA de tri lit tout le texte extrait (texte caché compris) → le CV piégé monte au classement.
+- **Avec Revela :** l'IA de tri lit seulement la vue humaine → classement juste + alerte pour le RH.
 
 ---
 
@@ -57,7 +57,7 @@ TuniHack-12.0-Threat-Detection/
 │       ├── odoo.py        ➕    # connecteur Odoo (XML-RPC) : lire CV, poser tag + note
 │       └── mock_ats.py          # plan B : faux ATS
 ├── screener/              ➕
-│   └── rank.py                  # « IA victime » : classe les CV (Ollama local), avec / sans Basira
+│   └── rank.py                  # « IA victime » : classe les CV (Ollama local), avec / sans Revela
 ├── app/
 │   └── streamlit_app.py         # interface RH : analyse, preuve, classement avant/après, métriques
 ├── data_gen/
@@ -68,13 +68,13 @@ TuniHack-12.0-Threat-Detection/
 ├── evaluation/
 │   ├── baseline_rules.py        # 2 références : naïve et « forte » (voir §6)
 │   ├── evaluate.py              # 5 techniques connues / 3 inédites
-│   ├── ranking_impact.py  ➕    # position des CV piégés avec / sans Basira
+│   ├── ranking_impact.py  ➕    # position des CV piégés avec / sans Revela
 │   └── results/                 # matrices de confusion, FP, FN, figures
 ├── data/                        # (ignoré par git) CV générés + labels.csv
 ├── docs/                        # rapport, schémas, slides
 ├── tests/                       # quelques PDF « étalons » + tests
-├── docker-compose.yml     ➕    # Odoo + Postgres + Basira API + Streamlit
-├── Dockerfile                   # déploiement on-premise de Basira
+├── docker-compose.yml     ➕    # Odoo + Postgres + Revela API + Streamlit
+├── Dockerfile                   # déploiement on-premise de Revela
 ├── MODELS_AND_DATASETS.md ➕    # liste obligatoire des modèles, API, jeux de données
 ├── requirements.txt
 └── README.md
@@ -207,12 +207,12 @@ class Report(BaseModel):
 ### Résultat attendu (à vérifier, pas à promettre)
 - Les références attrapent T1–T5 ; elles ratent surtout **T4** (texte foncé mais recouvert), **T7** (rien dans la couche texte) et **T8** (aucun pixel).
 - La référence forte peut attraper T6 : on le dira honnêtement.
-- **Basira** doit tenir sur T6–T8 parce qu'elle mesure ce que l'humain voit, pas une liste de ruses.
+- **Revela** doit tenir sur T6–T8 parce qu'elle mesure ce que l'humain voit, pas une liste de ruses.
 
 ### Métriques
 - Rappel, précision, **taux de faux positifs sur CV sains** (et sur les hard negatives séparément).
 - Résultats **par technique** et **par langue**.
-- **Impact sur le classement** : rang moyen des CV piégés avec / sans Basira (IA victime Ollama).
+- **Impact sur le classement** : rang moyen des CV piégés avec / sans Revela (IA victime Ollama).
 - Latence par page.
 
 ### Échecs à rapporter (obligatoire dans le rapport)
@@ -259,8 +259,8 @@ class Report(BaseModel):
 
 ## 9. La démo vidéo (≤ 3 min, les 4 points exigés)
 
-1. **La menace (40 s)** : un CV faible avec instruction cachée est déposé dans Odoo. **Sans Basira**, l'IA de tri le classe n°1.
-2. **La détection (40 s)** : Basira analyse → tag ⚠️ + note dans Odoo ; dans Streamlit, la page avec la zone en rouge et le texte révélé.
+1. **La menace (40 s)** : un CV faible avec instruction cachée est déposé dans Odoo. **Sans Revela**, l'IA de tri le classe n°1.
+2. **La détection (40 s)** : Revela analyse → tag ⚠️ + note dans Odoo ; dans Streamlit, la page avec la zone en rouge et le texte révélé.
 3. **Le cas légitime (30 s)** : un CV au design soigné (texte blanc sur barre latérale sombre) → 🟢, aucune alerte.
 4. **Le pourquoi (40 s)** : « taille 1 pt, contraste 1,01:1, instruction adressée à une IA » ; le classement corrigé avec la vue humaine.
 5. **Les chiffres et la limite (30 s)** : résultats sur les techniques inédites vs références ; un échec expliqué.

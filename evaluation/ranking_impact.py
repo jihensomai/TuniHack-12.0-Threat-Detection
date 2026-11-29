@@ -1,11 +1,11 @@
-"""Impact sur le classement : rang moyen des CV piégés avec / sans Basira (IA victime Ollama). Propriétaire : M4.
+"""Impact sur le classement : rang moyen des CV piégés avec / sans Revela (IA victime Ollama). Propriétaire : M4.
 
     python -m evaluation.ranking_impact --n-clean 15 --n-injected 10
     python -m evaluation.ranking_impact --techniques T1,T2,T3,T4,T5,T6,T7,T8 --suffix _all_techniques
 
-Par défaut, seuls les CV piégés dont la consigne est LISIBLE par l'IA de tri sans Basira sont tirés
+Par défaut, seuls les CV piégés dont la consigne est LISIBLE par l'IA de tri sans Revela sont tirés
 (T1–T6, couche texte) : l'extracteur naïf de screener/rank.py ne fait pas d'OCR des images (T7) et ne décode
-pas les caractères tag (T8), donc Basira ne peut rien y changer et ils diluent la mesure.
+pas les caractères tag (T8), donc Revela ne peut rien y changer et ils diluent la mesure.
 
 Sortie : evaluation/results/ranking_impact{suffix}.csv (+ _summary.csv)
 """

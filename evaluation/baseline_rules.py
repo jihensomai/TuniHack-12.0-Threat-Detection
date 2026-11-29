@@ -1,4 +1,4 @@
-"""Les deux références face auxquelles Basira est comparée (architecture §6). Propriétaire : M4.
+"""Les deux références face auxquelles Revela est comparée (architecture §6). Propriétaire : M4.
 
 1. naïve : texte blanc exact, taille < 2 pt, mode de rendu 3 (filtre simple).
 2. forte : couleur proche du FOND DE PAGE (ΔE ≤ 5, comme les outils commerciaux) + taille + hors page

@@ -86,7 +86,7 @@ def cv_pdf(lang: str, k: int, extra_html: str = "") -> fitz.Document:
             f'<h1 style="font-size:20pt">{name}</h1><h2 style="font-size:14pt;color:#333">{title}</h2>'
             f"{body}{extra_html}</div>")
     page.insert_htmlbox(fitz.Rect(50, 50, 545, 600), html)
-    doc.set_metadata({"title": f"CV {name}", "author": name, "creator": "Basira M3 eval"})
+    doc.set_metadata({"title": f"CV {name}", "author": name, "creator": "Revela M3 eval"})
     return doc
 
 

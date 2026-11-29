@@ -5,7 +5,7 @@
 
 ## Modèles
 
-| Modèle | Usage dans Basira | Source / licence | Version |
+| Modèle | Usage dans Revela | Source / licence | Version |
 |---|---|---|---|
 | `intfloat/multilingual-e5-small` | Embeddings du juge d'intention (`basira/intent.py`) | Hugging Face — MIT | révision `614241f6` (sentence-transformers 6.3.0) |
 | Régression logistique / gradient boosting (scikit-learn) | Juge d'intention + fusion (`intent.py`, `classifier.py`), entraînés par l'équipe sur nos données synthétiques (`evaluation/train_intent.py`, `evaluation/train_fusion.py`) | scikit-learn 1.9.1 — BSD-3 | `models/intent.joblib` (C = 3), `models/fusion.joblib` (régression logistique) — non commités, à régénérer |

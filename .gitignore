@@ -228,7 +228,7 @@ venv/
 *.onnx
 outputs/
 
-# --- Basira ---
+# --- Revela ---
 # Données générées (CV synthétiques, labels, cache du classement) : jamais commitées
 data/*
 !data/.gitkeep

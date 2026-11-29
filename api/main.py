@@ -1,4 +1,4 @@
-"""API Basira (FastAPI) : /analyze, /clean, /webhook, /health. Propriétaire : M5.
+"""API Revela (FastAPI) : /analyze, /clean, /webhook, /health. Propriétaire : M5.
 
 Lancer :  uvicorn api.main:app --host 0.0.0.0 --port 8000
 """
@@ -24,7 +24,7 @@ MAX_BYTES = 10 * 1024 * 1024
 log = logging.getLogger("basira.api")
 
 app = FastAPI(
-    title="Basira API",
+    title="Revela API",
     version=ENGINE_VERSION,
     description="Détection des instructions cachées (invisibles pour l'humain, lisibles par l'IA) dans les CV.",
 )

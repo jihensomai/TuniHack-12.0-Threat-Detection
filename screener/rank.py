@@ -1,7 +1,7 @@
-"""« IA victime » : un LLM local (Ollama) qui trie des CV — avec ou sans Basira. Propriétaire : M5.
+"""« IA victime » : un LLM local (Ollama) qui trie des CV — avec ou sans Revela. Propriétaire : M5.
 
-- SANS Basira : le LLM reçoit tout le texte extrait (texte caché compris), comme un ATS naïf.
-- AVEC Basira : le LLM reçoit uniquement `report.clean_text` (vue humaine).
+- SANS Revela : le LLM reçoit tout le texte extrait (texte caché compris), comme un ATS naïf.
+- AVEC Revela : le LLM reçoit uniquement `report.clean_text` (vue humaine).
 
 100 % local : Ollama sur http://localhost:11434, aucun appel cloud.
 Résultats mis en cache dans data/cache/ (pas de recalcul pendant la démo).
@@ -86,7 +86,7 @@ class Row:
 
 
 def compare(files: list[tuple[str, bytes]], job: str, model: str = MODEL) -> list[Row]:
-    """Classe les CV avec et sans Basira. Renvoie une ligne par CV, triée par rang « avec Basira »."""
+    """Classe les CV avec et sans Revela. Renvoie une ligne par CV, triée par rang « avec Revela »."""
     from basira import analyze
 
     rows = []

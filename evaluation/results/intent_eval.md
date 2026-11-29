@@ -9,7 +9,7 @@ Modèle : `intfloat/multilingual-e5-small` + régression logistique (C = 3, clas
 | Embeddings + régression logistique | 0,990 |
 | Règles de secours (`basira/intent.py`) | 0,684 |
 
-→ **Le modèle est utilisé par Basira** (`models/intent.joblib`).
+→ **Le modèle est utilisé par Revela** (`models/intent.joblib`).
 
 ## Test (une seule évaluation)
 

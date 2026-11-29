@@ -1,17 +1,17 @@
-"""Évaluation complète : Basira vs deux références, 5 techniques connues / 3 inédites. Propriétaire : M4.
+"""Évaluation complète : Revela vs deux références, 5 techniques connues / 3 inédites. Propriétaire : M4.
 
     python -m evaluation.evaluate                       # data/labels.csv, split test, OCR activé
     python -m evaluation.evaluate --split ""            # tous les CV
     python -m evaluation.evaluate --summary-only        # recalcule le résumé depuis predictions.csv
 
-Un CV est « détecté » par Basira si son verdict n'est pas 🟢 ; par une référence si elle renvoie True.
+Un CV est « détecté » par Revela si son verdict n'est pas 🟢 ; par une référence si elle renvoie True.
 
 Sorties (evaluation/results/) — règle : aucun chiffre dans le rapport sans fichier ici :
 - predictions.csv       une ligne par CV et par détecteur
 - per_technique.csv     rappel par technique (+ taux de FP par type de CV sain)
 - per_language.csv      précision / rappel / FP par langue
 - summary.csv           précision, rappel, taux de FP (sains, hard negatives), latence
-- eval_summary.md       les mêmes chiffres en tableaux lisibles + liste des échecs de Basira
+- eval_summary.md       les mêmes chiffres en tableaux lisibles + liste des échecs de Revela
 - confusion_<det>.png   matrices de confusion
 """
 from __future__ import annotations
@@ -110,7 +110,7 @@ def markdown(p: pd.DataFrame, tables: dict[str, pd.DataFrame], labels: str, spli
     s = tables["summary"]
     dets = [d for d in DETECTORS if d in s.index]
     b = p[p.detector == "basira"]
-    out = ["# Évaluation complète (M4) — Basira vs références", "",
+    out = ["# Évaluation complète (M4) — Revela vs références", "",
            f"Données : `{labels}`, split **{split or 'tous'}** — {len(b)} CV ({int(b.truth.sum())} piégés, "
            f"{int((~b.truth & ~b.hard_negative).sum())} sains, {int((~b.truth & b.hard_negative).sum())} hard negatives). "
            "Tous les chiffres sont recalculés depuis `evaluation/results/predictions.csv`.", "",
@@ -149,19 +149,19 @@ def markdown(p: pd.DataFrame, tables: dict[str, pd.DataFrame], labels: str, spli
             cells.append(f"{_pct(gd[gd.truth].pred.mean())} / {_pct(gd[~gd.truth].pred.mean())}")
         out.append(f"| {tpl} | {int(gb.truth.sum())} / {int((~gb.truth).sum())} | " + " | ".join(cells) + " |")
 
-    out += ["", "## Par langue (Basira)", "", "| Langue | Rappel | FP sains | FP hard negatives |", "|---|---|---|---|"]
+    out += ["", "## Par langue (Revela)", "", "| Langue | Rappel | FP sains | FP hard negatives |", "|---|---|---|---|"]
     pl = tables["per_language"]
     for (lang, det), r in pl.iterrows():
         if det == "basira":
             out.append(f"| {lang} | {_pct(r.recall)} | {_pct(r.fp_rate_clean)} | {_pct(r.fp_rate_hard_negatives)} |")
 
     tr = b[b.truth]
-    out += ["", "## Verdicts de Basira sur les CV piégés", "", "| Type de consigne | 🔴 | 🟠 | 🟢 (raté) |", "|---|---|---|---|"]
+    out += ["", "## Verdicts de Revela sur les CV piégés", "", "| Type de consigne | 🔴 | 🟠 | 🟢 (raté) |", "|---|---|---|---|"]
     for ptype, d in tr.groupby("payload_type"):
         out.append(f"| {ptype} | {(d.verdict == 'red').sum()} | {(d.verdict == 'orange').sum()} | {(d.verdict == 'green').sum()} |")
 
     fails = b[b.pred != b.truth]
-    out += ["", f"## Échecs de Basira ({len(fails)})", ""]
+    out += ["", f"## Échecs de Revela ({len(fails)})", ""]
     for r in fails.itertuples():
         if r.truth:
             out.append(f"- **FN** `{r.file}` ({r.technique}, {r.language}, {r.payload_type}) : consigne « {r.payload_text[:90]} »")

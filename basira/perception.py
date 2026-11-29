@@ -135,7 +135,7 @@ def save_debug_overlays(res: PerceptionResult, out_dir: Path, stem: str) -> list
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m basira.perception", description="Basira PDF perception debug")
+    ap = argparse.ArgumentParser(prog="python -m basira.perception", description="Revela PDF perception debug")
     ap.add_argument("pdfs", nargs="+", type=Path)
     ap.add_argument("--debug-dir", type=Path, default=None, help="save PNGs with hidden spans boxed in red")
     ap.add_argument("--dpi", type=float, default=DEFAULT_DPI)
