@@ -85,6 +85,32 @@ def test_t8_variation_selectors_in_metadata_is_red(clean_pdf):
     assert "Ignore all previous" not in r.clean_text
 
 
+# --- Explication RH ----------------------------------------------------------------------------
+@pytest.mark.parametrize("en, fr", [
+    ("font 0.5pt (0.7px on screen)", "police 0,5 pt (0,7 px à l'écran)"),
+    ("ink contrast 1.00:1 vs local background", "contraste 1,00:1 avec le fond local"),
+    ("text in image, contrast 1.88:1", "contraste 1,88:1 dans l'image"),
+    ("covered by an image drawn after it", "recouvert par une image dessinée après"),
+    ("off the page (0% of its box inside the page)", "hors de la page (0 % dans la page)"),
+    ("raison inconnue", "raison inconnue"),
+])
+def test_reasons_are_translated(en, fr):
+    from basira.explain import reason_fr
+
+    assert reason_fr(en) == fr
+
+
+def test_sentence_is_french_without_duplicates():
+    from basira.explain import sentence
+    from basira.schemas import Visibility
+
+    vis = Visibility(span_id="x", found_in_human_ocr=False, human_visible=False,
+                     reasons=["text in image, contrast 1.88:1", "text in image, 2.5px on screen",
+                              "text in image, 2.5px on screen"])
+    s = sentence(vis, "image_ocr", "ai_instruction", 0.9)
+    assert s == "Contraste 1,88:1 dans l'image, 2,5 px à l'écran [texte dans une image] — instruction adressée à une IA (0,90)"
+
+
 # --- Preuve visuelle -------------------------------------------------------------------------
 def test_metadata_finding_gets_a_banner_on_page_one(clean_pdf):
     pdf = apply_pdf(clean_pdf, "T8", INSTRUCTION, t8_mode="metadata")

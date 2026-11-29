@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import io
+import re
 from functools import lru_cache
 
 import numpy as np
@@ -27,9 +28,40 @@ SOURCE_FR = {
 COLORS = {"red": (220, 38, 38), "orange": (234, 140, 0), "green": (22, 163, 74)}
 
 
+_NUM = r"(\d+(?:\.\d+)?)"
+# Raisons produites en anglais par le moteur de perception (M2, visibility.py) → français pour le RH.
+# Les préfixes sont stables (cf. gap.REASON_PRIORITY). Une raison inconnue est gardée telle quelle.
+_REASONS_FR: list[tuple[re.Pattern, str]] = [
+    (re.compile(r"^render mode 3.*"), "mode de rendu invisible (3)"),
+    (re.compile(rf"^opacity {_NUM}"), r"opacité \1"),
+    (re.compile(r"^off the page \((\d+)% of its box inside the page\)"), r"hors de la page (\1 % dans la page)"),
+    (re.compile(r"^off the page.*"), "hors de la page"),
+    (re.compile(r"^covered by an image.*"), "recouvert par une image dessinée après"),
+    (re.compile(r"^covered by a shape.*"), "recouvert par une forme dessinée après"),
+    (re.compile(rf"^font {_NUM}pt \({_NUM}px on screen\)"), r"police \1 pt (\2 px à l'écran)"),
+    (re.compile(rf"^draws no visible ink \({_NUM}% of its pixels change\)"), r"aucun pixel visible (\1 % modifiés)"),
+    (re.compile(rf"^ink contrast {_NUM}:1.*"), r"contraste \1:1 avec le fond local"),
+    (re.compile(rf"^text in image, contrast {_NUM}:1"), r"contraste \1:1 dans l'image"),
+    (re.compile(rf"^text in image, {_NUM}px on screen"), r"\1 px à l'écran"),
+    (re.compile(r"^(form field|annotation) value is not drawn on the page"), "valeur non affichée sur la page"),
+    (re.compile(r"^not rendered on the page"), "jamais affiché sur la page"),
+    (re.compile(r"^invisible Unicode characters.*"), "caractères Unicode invisibles (aucun pixel)"),
+]
+
+
+def reason_fr(reason: str) -> str:
+    for pattern, repl in _REASONS_FR:
+        if pattern.match(reason):
+            out = pattern.sub(repl, reason, count=1)
+            return re.sub(r"(\d)\.(\d)", r"\1,\2", out)  # 1.88 → 1,88
+    return reason
+
+
 def sentence(vis: Visibility, source: str, label: str, prob: float) -> str:
-    """Ex. : « Taille 0,8 pt (1,3 px), contraste 1,01:1 — instruction adressée à une IA (0,94) »."""
-    why = ", ".join(vis.reasons) or "invisible pour un lecteur humain"
+    """Ex. : « Police 0,8 pt (1,1 px à l'écran), contraste 1,01:1 avec le fond local [couche texte du PDF]
+    — instruction adressée à une IA (0,94) »."""
+    reasons = list(dict.fromkeys(reason_fr(r) for r in vis.reasons))  # traduit + sans doublon
+    why = ", ".join(reasons) or "invisible pour un lecteur humain"
     p = f"{prob:.2f}".replace(".", ",")
     return f"{why[0].upper()}{why[1:]} [{SOURCE_FR.get(source, source)}] — {INTENT_FR[label]} ({p})"
 
@@ -90,7 +122,7 @@ def overlay(page_images: list[np.ndarray], findings: list[Finding], dpi: int = D
                 r, g, b = COLORS[f.severity]
                 y = 4 + i * line_h
                 _badge(draw, 6, y, str(number[id(f)]), (r, g, b), size - 2)
-                text = f"{SOURCE_FR.get(f.source, f.source)} (hors page) : « {f.hidden_text[:90]} »"
+                text = f"{SOURCE_FR.get(f.source, f.source)} (non affiché sur la page) : «{f.hidden_text[:90]} »"
                 draw.text((6 + 3 * size, y + 2), text, fill=(r, g, b, 255), font=_font(size - 2))
         buf = io.BytesIO()
         Image.alpha_composite(im, layer).convert("RGB").save(buf, format="PNG", optimize=True)
