@@ -1,0 +1,15 @@
+# Store text files with LF line endings in the repo, whatever each person's OS or editor does.
+# Windows checkouts still get CRLF in the working tree if core.autocrlf=true.
+* text=auto
+
+# Scripts that must keep LF even on Windows (run inside Docker / Linux).
+*.sh text eol=lf
+Dockerfile text eol=lf
+
+# Binary files: never touch.
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.traineddata binary
+*.joblib binary
