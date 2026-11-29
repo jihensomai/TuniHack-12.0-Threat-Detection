@@ -7,6 +7,7 @@ numeric `features` for the classifier (see HANDOFF_M2.md for names and meanings)
 """
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
 
@@ -161,8 +162,12 @@ def _make_segment(group: list[Span], kinds: list[str], vis, metrics) -> HiddenSe
 
 
 def _has_content(s: Span) -> bool:
-    # A span made only of invisible chars is reported through M3's decoded `unicode_hidden` span.
-    return bool(s.text.strip()) if s.source == "unicode_hidden" else bool(strip_invisible(s.text).strip())
+    """Whitespace, control chars (e.g. NULs MuPDF emits for unmapped glyphs) and invisible code points
+    are not content; a span made only of invisible chars is reported through M3's decoded
+    `unicode_hidden` span instead."""
+    if s.source == "unicode_hidden":
+        return bool(s.text.strip())
+    return any(not ch.isspace() and unicodedata.category(ch) != "Cc" for ch in strip_invisible(s.text))
 
 
 # --- entry points ------------------------------------------------------------------------------------

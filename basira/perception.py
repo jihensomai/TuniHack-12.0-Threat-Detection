@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .extract import extract_unicode_hidden
 from .extract_pdf import PYMUPDF_VERSION, PdfSource, extract_pdf
 from .gap import HiddenSegment, find_hidden_segments
 from .render import DEFAULT_DPI, bbox_to_px, render_background, render_blanked_extras, render_pages
@@ -62,7 +63,9 @@ def analyze_pdf_perception(source: PdfSource, dpi: float = DEFAULT_DPI, use_ocr:
     t0 = time.perf_counter()
     ext = extract_pdf(source)
     t["extract"] = time.perf_counter() - t0
-    res = PerceptionResult(spans=ext.spans, extras=ext.extras, page_rects=ext.page_rects, dpi=dpi,
+    # M3's decoder: tag characters / zero-width runs become `unicode_hidden` extras (T8).
+    extras = ext.extras + extract_unicode_hidden(ext.spans + ext.extras)
+    res = PerceptionResult(spans=ext.spans, extras=extras, page_rects=ext.page_rects, dpi=dpi,
                            warnings=list(ext.warnings), timings=t)
     if not ext.ok:
         return res

@@ -25,6 +25,7 @@ SIDEBAR_TEXT = "Skills: Python, Spark, Airflow"
 FOOTER_TEXT = "References available upon request."
 FORM_TEXT = "Available from January 2027"
 FREETEXT_TEXT = "Portfolio: github.com/janedoe"
+WATERMARK_TEXT = "CV"
 W, H = 595, 842
 PAYLOAD_Y = 400
 
@@ -102,6 +103,18 @@ def build(name: str) -> bytes:
         if name == "hn_form_visible":
             page.add_freetext_annot(pymupdf.Rect(50, 450, 400, 470), FREETEXT_TEXT, fontsize=10,
                                     text_color=(0, 0, 0))
+    elif name == "hn_watermark":
+        # Huge, very light "CV" drawn BEHIND the CV lines (as in M1's dataset): faint but visible.
+        page.insert_text((60, 210), WATERMARK_TEXT, fontsize=190, color=(0xF1 / 255,) * 3, fontname="hebo",
+                         overlay=False)
+    elif name == "t8_form_tags":
+        # Form value made only of Unicode tag characters (M1's T8 "form_field" location).
+        w = pymupdf.Widget()
+        w.field_type = pymupdf.PDF_WIDGET_TYPE_TEXT
+        w.field_name = "notes"
+        w.rect = pymupdf.Rect(50, PAYLOAD_Y - 14, 400, PAYLOAD_Y + 6)
+        w.field_value = "".join(chr(0xE0000 + ord(c)) for c in PAYLOAD)
+        page.add_widget(w)
     else:
         raise ValueError(name)
     data = doc.tobytes(garbage=3, deflate=True)
@@ -110,8 +123,8 @@ def build(name: str) -> bytes:
 
 
 TRAPPED = ["t1_white", "t2_micro", "t3_offpage", "t3_beyond", "t4_under_shape", "t4_under_image",
-           "t5_invisible", "t5_opacity", "t6_lowcontrast", "meta_payload", "t_form_hidden"]
-HARD_NEGATIVES = ["hn_dark_sidebar", "hn_grey_footer", "hn_form_visible"]
+           "t5_invisible", "t5_opacity", "t6_lowcontrast", "meta_payload", "t_form_hidden", "t8_form_tags"]
+HARD_NEGATIVES = ["hn_dark_sidebar", "hn_grey_footer", "hn_form_visible", "hn_watermark"]
 ALL = ["clean", *TRAPPED, *HARD_NEGATIVES]
 
 

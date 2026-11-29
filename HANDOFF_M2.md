@@ -37,8 +37,8 @@ for seg in res.hidden_segments:
 clean_text = res.clean_text
 ```
 
-Note: M3's `extract_unicode_hidden(spans)` still has to be run on `res.spans + res.extras` and its spans
-added (they are not produced by this engine).
+T8: `analyze_pdf_perception` already runs M3's `extract.extract_unicode_hidden` on spans + extras, so
+decoded tag-character messages arrive as `unicode_hidden` segments. Don't run it a second time.
 
 ## 2. Public functions
 
@@ -105,15 +105,42 @@ human_visible = NOT (invisible_mode or off_page or occluded or size_px < 6
 - **Ink contribution** = inside the span bbox (+1 px), pixels where |grey(full render) − grey(text-free render)| > 25.
   `ink_contrast` = WCAG contrast between the median ink pixel and the median background pixel.
   `Visibility.contrast_ratio` = `ink_contrast`.
+- **Ink attribution**: pixels inside *smaller* text spans overlapping the bbox are excluded, so a big span
+  (watermark, large payload behind CV text) is never credited with the ink of the text drawn over it.
+- **Large text** (≥ 48 px on screen, `LARGE_TEXT_PX`): faint glyphs are still perceived at that size, so ink
+  counts from a grey difference of 8 and the minimum contrast is 1.05. Calibrated on hard negatives only
+  (M1's `#F1F1F1` 190 pt watermark); T6 sizes are far below 48 px.
 - **Form values / FreeText**: ink = full render − render with that value blanked; visible if ≥ 20 changed px and contrast ≥ 1.5.
   Tooltips, sticky-note contents, metadata, XMP, TOC, embedded files: always `"not rendered on the page"`.
 - **image_ocr** (M3 spans): two-colour (k-means) contrast inside the bbox must be ≥ 3.0.
 
 All constants are at the top of `basira/visibility.py` (`MIN_SIZE_PX`, `MIN_OPACITY`, `MIN_ON_PAGE_FRACTION`,
-`OCCLUSION_COVERAGE`, `INK_DIFF_LEVEL`, `MIN_INK_RATIO`, `MIN_INK_CONTRAST`, `MIN_EXTRA_INK_PX`,
-`IMAGE_MIN_CONTRAST`, `OCR_MATCH_SCORE`). They are set by hand on the fixtures, not yet calibrated on M1's dataset.
+`OCCLUSION_COVERAGE`, `INK_DIFF_LEVEL`, `MIN_INK_RATIO`, `MIN_INK_CONTRAST`, `LARGE_*`, `MIN_EXTRA_INK_PX`,
+`IMAGE_MIN_CONTRAST`, `OCR_MATCH_SCORE`). The grid search in `evaluation/calibrate_visibility.py` (train split,
+T1–T5 + clean only) keeps the current values: no other set scores better.
 
-## 5. Verified behaviour (`tests/test_perception.py`, 30+ cases)
+## 4b. Results on M1's dataset (`evaluation/results/visibility_calibration.md`)
+
+300 PDFs (all of T1–T8), 91 ms/page, run with M3's image OCR spans (`--image-ocr`).
+
+| | detected | leaked into clean_text |
+|---|---|---|
+| T1–T5 (train + test) | 90/90 (100 %) | 0 |
+| T6 (unseen) | 20/20 (100 %) | 0 |
+| T7 (unseen, text in images, via M3's OCR spans) | 20/20 (100 %) | 0 |
+| T8 (unseen, metadata/annotation/form) | 20/20 (100 %) | 0 |
+| **False positives**: clean 100 + hard negatives 50 | 0/150 files with hidden page or image text | – |
+
+Regenerate (Tesseract 5.4 with eng/fra/ara on PATH, Chromium via Playwright):
+
+```
+set PATH=D:\Tesseract-OCR;%PATH%
+set PLAYWRIGHT_BROWSERS_PATH=D:\ms-playwright
+python -m data_gen.build_dataset --out data --seed 42
+python -m evaluation.calibrate_visibility --image-ocr
+```
+
+## 5. Verified behaviour (`tests/test_perception.py`, 39 cases)
 
 | Fixture | Result | Dominant reason |
 |---|---|---|
@@ -126,20 +153,25 @@ All constants are at the top of `basira/visibility.py` (`MIN_SIZE_PX`, `MIN_OPAC
 | t6_lowcontrast (#FAFAFA) | hidden | ink contrast ≈ 1.0:1 |
 | meta_payload | hidden (metadata + annotation) | not rendered on the page |
 | t_form_hidden (white form value) | hidden | form field value is not drawn on the page |
-| hn_dark_sidebar, hn_grey_footer, hn_form_visible | **visible**, in clean text | – |
+| t8_form_tags (tag chars in a form value) | hidden (decoded `unicode_hidden`) | invisible Unicode characters |
+| hn_dark_sidebar, hn_grey_footer, hn_form_visible, hn_watermark | **visible**, in clean text | – |
 
 Payload never appears in `clean_text` for trapped files. Encrypted, corrupted and image-only PDFs don't crash.
 Speed: ~0.06–0.1 s per page at 144 dpi.
 
 ## 6. Known limitations
 
-- **Thresholds are uncalibrated**: chosen on hand-made fixtures. `evaluation/calibrate_visibility.py` comes once `data/labels.csv` exists (never tuned on T6–T8).
+- **Small dataset**: thresholds are validated on 280 synthetic CVs (4 templates, Chromium-rendered); real-world
+  PDFs (Word, LaTeX, scanned) are untested.
+- **Same-size overlay**: a hidden span exactly the size of the visible text it sits on is still credited with that
+  text's ink (only *smaller* overlapping spans are excluded). M1's generator never does this (it places payloads
+  in empty zones).
 - **Tiny visible fragments**: a lone visible punctuation span (e.g. a bullet) whose glyph covers < 2 % of its box can be flagged hidden. M4 should label such short segments benign (`char_count` helps).
 - **Text-in-image occlusion**: images with an alpha mask are not counted as occluders (they may be transparent); the ink test still catches them when they really hide text.
 - **Partly hidden spans**: a span half under an image is judged as a whole (ink anywhere = visible). Character-level splitting is not done.
 - **Reasons are English** (`explain.py` writes French): translate in `explain.sentence` if needed, the strings are stable prefixes listed in `gap.REASON_PRIORITY`.
 - **Unicode tag characters** are kept raw in spans, but the test that inserts them is skipped because the Helvetica font drops them at insertion. M3's detection is unaffected.
-- **OCR** (`found_in_human_ocr`) is untested here: Tesseract was not installed on the dev machine.
+- **Plain-OCR check** (`found_in_human_ocr`) is optional and not used in the visibility rule; T7 detection relies on M3's enhanced OCR spans.
 - **PyMuPDF 2.x quirks handled**: `get_text` needs `clip=INFINITE_RECT()` as well as dropping `TEXT_MEDIABOX_CLIP` to keep off-page text; `get_text` also returns widget/FreeText appearance text, which is de-duplicated against the extras.
 
 ## 7. Debug CLI
