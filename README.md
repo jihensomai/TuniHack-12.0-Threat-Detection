@@ -54,6 +54,27 @@ uvicorn api.main:app --reload
 streamlit run app/streamlit_app.py
 ```
 
+### Démo sans Docker (recommandée pour la présentation)
+
+```bash
+# Une seule fois : modèles d'IA (≈ 5 min) — sinon Basira utilise les règles de secours
+python -m data_gen.build_dataset --out data
+python -m evaluation.train_intent && python -m evaluation.train_fusion
+
+# IA de tri locale (onglet « Classement IA »)
+ollama serve                       # dans un terminal à part
+ollama pull qwen2.5:3b-instruct
+
+# Interface (http://localhost:8501) — ≈ 40 s de préchargement des modèles au démarrage
+streamlit run app/streamlit_app.py
+```
+
+Onglets : **🔍 Analyse** (13 CV de démonstration dans `demo/cvs/` ou vos fichiers : verdict, preuve visuelle
+numérotée, « ce que l'IA lit » vs « ce que l'humain voit ») · **🏢 ATS simulé** (candidature → tag ⚠️ + note RH,
+même logique que le connecteur Odoo, sans serveur) · **🏆 Classement IA** (l'IA de tri classe les CV sans puis
+avec Basira) · **📊 Preuves** (chiffres de `evaluation/results/`) · **🧭 Comment ça marche**.
+Documentation complète : [docs/DOCUMENTATION_BASIRA.md](docs/DOCUMENTATION_BASIRA.md).
+
 ### API
 
 | Méthode | Route | Rôle |
