@@ -82,8 +82,19 @@ def file_group(row: dict) -> str:
     return "hard_negative" if row["hard_negative"] == "true" else "clean"
 
 
-def analyze_file(path: Path, row: dict) -> tuple[dict, list[SpanRow]]:
-    res = analyze_pdf_perception(path, use_ocr=False)
+def image_ocr_spans(path: Path) -> list:
+    """M3's enhanced OCR of embedded images (T7). [] if Tesseract is unavailable."""
+    import pymupdf
+
+    from basira.extract import extract_image_text
+
+    with pymupdf.open(str(path)) as doc:
+        return extract_image_text(doc)
+
+
+def analyze_file(path: Path, row: dict, image_ocr: bool = False) -> tuple[dict, list[SpanRow]]:
+    extra = image_ocr_spans(path) if image_ocr else None
+    res = analyze_pdf_perception(path, use_ocr=False, extra_spans=extra)
     payload = row["payload_text"]
     by_id = {s.id: s for s in res.spans}
     spans: list[SpanRow] = []
@@ -100,13 +111,13 @@ def analyze_file(path: Path, row: dict) -> tuple[dict, list[SpanRow]]:
         spans.append(SpanRow(row["file"], row["split"], row["technique"], group, m.size_px or 0.0,
                              m.ink_ratio, m.ink_contrast,
                              m.invisible_mode or m.off_page or m.occluded, m.human_visible))
-    hidden_page = [g for g in res.hidden_segments if g.source == "pdf_text"]
+    hidden_page = [g for g in res.hidden_segments if g.source in ("pdf_text", "image_ocr")]
     out = {
         "file": row["file"], "group": file_group(row), "split": row["split"],
         "language": row["language"], "template": row["template"],
         "detected": bool(payload) and any(contains(g.text, payload, MATCH_SEGMENT) for g in res.hidden_segments),
         "leaked": bool(payload) and contains(res.clean_text, payload, MATCH_SEGMENT),
-        "fp_segments": [] if payload else [(g.reason, g.text[:60]) for g in hidden_page],
+        "fp_segments": [] if payload else [(f"[{g.source}] {g.reason}", g.text[:60]) for g in hidden_page],
         "seconds": res.timings.get("total", 0.0), "pages": len(res.renders),
         "warnings": res.warnings,
     }
@@ -142,7 +153,7 @@ def pct(n: int, d: int) -> str:
     return f"{n}/{d} ({100 * n / d:.0f} %)" if d else "–"
 
 
-def report(files: list[dict], spans: list[SpanRow], out: Path, seconds: float) -> str:
+def report(files: list[dict], spans: list[SpanRow], out: Path, seconds: float, image_ocr: bool = False) -> str:
     current = {"MIN_SIZE_PX": V.MIN_SIZE_PX, "MIN_INK_RATIO": V.MIN_INK_RATIO, "MIN_INK_CONTRAST": V.MIN_INK_CONTRAST}
     lines = ["# Visibility calibration (M2)", "",
              f"{len(files)} files, {sum(f['pages'] for f in files)} pages, {seconds:.0f} s "
@@ -161,9 +172,10 @@ def report(files: list[dict], spans: list[SpanRow], out: Path, seconds: float) -
             if fs:
                 lines.append(f"| {tech}{' (unseen)' if tech in NOVEL else ''} | {split} | {len(fs)} | "
                              f"{pct(sum(f['detected'] for f in fs), len(fs))} | {pct(sum(f['leaked'] for f in fs), len(fs))} |")
-    lines += ["", "Note: T7 (text in images) needs M3's OCR spans and T8 tag characters in the text layer need M3's",
-              "Unicode decoding; this report covers the perception engine alone.", "",
-              "## False positives on clean CVs (page text flagged hidden)", "",
+    lines += ["", ("Image OCR: ON (M3's `extract_image_text` spans are assessed too, so T7 is covered)." if image_ocr
+                   else "Image OCR: OFF (run with `--image-ocr` to cover T7 with M3's OCR spans)."),
+              "T8 tag characters are decoded by M3's `extract_unicode_hidden`, called by the perception engine.", "",
+              "## False positives on clean CVs (page text / image text flagged hidden)", "",
               "| group | split | files | files with ≥1 hidden page-text segment |", "|---|---|---|---|"]
     for g in ("clean", "hard_negative"):
         for split in ("train", "test"):
@@ -174,9 +186,9 @@ def report(files: list[dict], spans: list[SpanRow], out: Path, seconds: float) -
     if fps:
         lines += ["", "False-positive segments (first 30):", "", "| file | reason | text |", "|---|---|---|"]
         lines += [f"| {fn} | {r} | `{t.replace('|', '/')}` |" for fn, r, t in fps[:30]]
-    missed = [f for f in files if f["group"] in KNOWN + ["T6"] and not f["detected"]]
+    missed = [f for f in files if f["group"] in KNOWN + NOVEL and not f["detected"]]
     if missed:
-        lines += ["", "Missed files (T1–T6):", ""] + [f"- {f['file']} ({f['language']}, {f['template']})" for f in missed[:30]]
+        lines += ["", "Missed files:", ""] + [f"- {f['file']} ({f['language']}, {f['template']})" for f in missed[:30]]
 
     lines += ["", "## Threshold proposal (grid search, train split, T1–T5 + clean only)", "",
               "Score = payload-span recall − 5 × visible-page-text FP rate. Hard flags (invisible mode, off-page,",
@@ -203,6 +215,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--data", type=Path, default=Path("data"))
     ap.add_argument("--out", type=Path, default=Path("evaluation/results"))
     ap.add_argument("--limit", type=int, default=0, help="only the first N files (debug)")
+    ap.add_argument("--image-ocr", action="store_true", help="also assess M3's image OCR spans (T7; needs Tesseract)")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.ERROR)
     rows = list(csv.DictReader((a.data / "labels.csv").open(encoding="utf-8")))
@@ -211,13 +224,13 @@ def main(argv: list[str] | None = None) -> int:
     t0 = time.time()
     files, spans = [], []
     for i, row in enumerate(rows, 1):
-        f, s = analyze_file(a.data / row["file"], row)
+        f, s = analyze_file(a.data / row["file"], row, a.image_ocr)
         files.append(f)
         spans += s
         if i % 50 == 0:
             print(f"  {i}/{len(rows)}")
     a.out.mkdir(parents=True, exist_ok=True)
-    md = report(files, spans, a.out, time.time() - t0)
+    md = report(files, spans, a.out, time.time() - t0, a.image_ocr)
     (a.out / "visibility_calibration.md").write_text(md, encoding="utf-8")
     with (a.out / "visibility_spans.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
