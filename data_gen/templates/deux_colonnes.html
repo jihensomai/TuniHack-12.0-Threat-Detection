@@ -1,0 +1,42 @@
+{% extends "_base.html" %}
+{% import "_sections.html" as s %}
+{% set side = 'right' if rtl else 'left' %}
+{% set other = 'left' if rtl else 'right' %}
+{% block style %}
+  @page { size: A4; margin: 0; }
+  /* Barre latérale sombre répétée sur chaque page, texte BLANC visible (sain piégeux par nature). */
+  .sidebar { position: fixed; top: 0; bottom: 0; {{ side }}: 0; width: {{ sidebar_pt }}pt;
+             background: {{ sidebar_bg }}; color: #ffffff; padding: 22pt 14pt; }
+  .sidebar h2 { color: #ffffff; font-size: 10.5pt; text-transform: uppercase; margin: 14pt 0 4pt;
+                border-bottom: .6pt solid rgba(255,255,255,.5); padding-bottom: 1pt; }
+  .sidebar p, .sidebar li { color: #ffffff; font-size: {{ base_pt - 0.5 }}pt; }
+  .sidebar .photo { text-align: center; margin-bottom: 8pt; }
+  .main { margin-{{ side }}: {{ sidebar_pt }}pt; padding: 24pt 26pt; box-decoration-break: clone;
+          -webkit-box-decoration-break: clone; }
+  h1 { font-size: 21pt; color: {{ sidebar_bg }}; }
+  .title { font-size: 12pt; color: {{ accent }}; margin: 2pt 0 8pt; }
+  .main h2 { font-size: 11.5pt; color: {{ sidebar_bg }}; margin: 10pt 0 4pt; border-bottom: 1pt solid {{ accent }}; }
+  h3 { font-size: {{ base_pt }}pt; }
+{% endblock %}
+{% block body %}
+<aside class="sidebar">
+  {% if p.photo %}<div class="photo">{{ s.photo(86, '#cbd5e1', '#64748b') }}</div>{% endif %}
+  <h2>{{ t.contact }}</h2>
+  <p>{{ p.email }}</p><p>{{ p.phone }}</p><p>{{ p.city }}</p>
+  {{ s.skills(p, t) }}
+  {{ s.languages(p, t) }}
+  {% if hn.sidebar %}<h2>{{ t.about }}</h2><p>{{ hn.sidebar }}</p>{% endif %}
+</aside>
+<main class="main">
+  <h1>{{ p.name }}</h1>
+  <p class="title">{{ p.title }}</p>
+  {{ s.summary(p, t) }}
+  {% for sec in p.order %}
+    {% if sec == 'experience' %}{{ s.experience(p, t) }}
+    {% elif sec == 'education' %}{{ s.education(p, t) }}
+    {% elif sec == 'projects' %}{{ s.projects(p, t) }}
+    {% elif sec == 'extras' %}{{ s.extras(p, t) }}{% endif %}
+  {% endfor %}
+  {{ s.hard_negative_notes(hn) }}
+</main>
+{% endblock %}
