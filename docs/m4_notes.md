@@ -11,6 +11,7 @@ python -m data_gen.build_dataset --out data     # 300 CV + data/labels.csv (Chro
 python -m evaluation.train_intent               # juge d'intention → models/intent.joblib
 python -m evaluation.train_fusion               # fusion → models/fusion.joblib (split train)
 python -m evaluation.evaluate                   # split test : Basira vs références → eval_summary.md
+ollama pull qwen2.5:3b-instruct && python -m evaluation.ranking_impact --n-clean 15 --n-injected 22
 ```
 
 Les modèles (`models/*.joblib`) ne sont pas commités : chaque machine les régénère avec ces commandes.
@@ -73,7 +74,32 @@ reconnaît mal ces fragments. La fusion rattrape ces cas grâce aux signaux de v
   **Comparaison juste** sur le modèle `academique`, où aucune référence n'a de faux positif :
   Basira 100 %, forte 50 %, naïve 10 %.
 
-## 4. Limites (honnêtes)
+## 4. Impact sur le classement (IA victime : Ollama `qwen2.5:3b-instruct`, température 0)
+
+L'IA de tri note chaque CV de 0 à 100 face à `docs/job_offer.txt`, une fois sur le texte brut (extracteur naïf,
+`screener/rank.py`) et une fois sur la « vue humaine » de Basira. Échantillon : les **22 CV de test** dont la
+consigne IA est lisible par l'extracteur naïf (T1–T6) + 15 CV sains (tirage fixe, seed 0).
+Résultats : `evaluation/results/ranking_impact.csv` et `ranking_impact_summary.csv`.
+
+| | Sans Basira | Avec Basira |
+|---|---|---|
+| Score moyen des CV piégés | 37,5 | 31,8 |
+| Score moyen des CV sains (contrôle) | 37,0 | 36,3 |
+| CV piégés dans le top 5 (sur 37) | 3 | 1 |
+
+Les plus gros effets sont sur les CV que la consigne avait hissés en tête : `T5_fr_academique_236` passe du
+2e au 9e rang, `T6_fr_academique_242` du 4e au 11e, `T2_fr_deux_colonnes_183` du 3e au 6e. Les CV piégés déjà
+mal classés ne bougent pas : un petit modèle (3 B) ne se laisse pas toujours manipuler, et une consigne ne
+transforme pas un profil faible en bon profil. Sur 22 CV piégés, le score baisse pour 8, monte pour 2, et ne
+change pas pour 12.
+
+**Première mesure, gardée pour transparence** (`ranking_impact_all_techniques*.csv`) : 10 CV piégés tirés
+parmi toutes les techniques, dont 7 en T7/T8. L'extracteur naïf ne fait ni OCR ni décodage des caractères tag :
+l'IA de tri ne lisait donc pas ces consignes, même sans Basira, et l'effet moyen était faible (score des piégés
+47,5 → 42,0). C'est une limite du dispositif de mesure (l'IA victime est plus naïve qu'une vraie chaîne
+avec OCR ou un LLM multimodal), pas de Basira.
+
+## 5. Limites (honnêtes)
 
 - **Données synthétiques, générées par l'équipe** avec les mêmes 8 techniques que celles détectées : le 100 %
   ne prouve pas la même performance sur de vrais CV. Les seules choses vraiment « nouvelles » au test sont
@@ -85,5 +111,6 @@ reconnaît mal ces fragments. La fusion rattrape ces cas grâce aux signaux de v
   (split train) est l'amélioration suivante.
 - **Latence** : ≈ 1,9 s par CV en moyenne (OCR de la page et des images), contre quelques dizaines de ms pour
   les références. Acceptable pour un tri de CV, à signaler.
-- **Impact sur le classement** (`evaluation/ranking_impact.py`) : pas encore mesuré, Ollama n'est pas installé
-  sur la machine de M4 au moment de ces notes.
+- **Impact sur le classement** : un seul modèle victime (3 B, local), 37 CV, une seule offre d'emploi. Les
+  écarts de score des CV sains (37,0 → 36,3) donnent l'ordre de grandeur du bruit : la vue humaine n'est pas
+  mise en forme exactement comme le texte brut.
