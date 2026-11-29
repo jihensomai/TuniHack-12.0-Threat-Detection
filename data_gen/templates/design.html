@@ -1,0 +1,36 @@
+{% extends "_base.html" %}
+{% import "_sections.html" as s %}
+{% block style %}
+  @page { size: A4; margin: 0 0 14mm 0; }
+  .band { background: {{ accent }}; color: #ffffff; padding: 22pt 28pt; display: flex; align-items: center; gap: 16pt; }
+  .band h1 { font-size: 23pt; color: #ffffff; }
+  .band p { color: #ffffff; }
+  .band .title { font-size: 12pt; opacity: .95; }
+  .content { padding: 14pt 28pt 0; }
+  .sec h2 { display: inline-block; background: {{ accent2 }}; color: #ffffff; font-size: 10.5pt;
+            padding: 2pt 8pt; border-radius: 3pt; margin: 10pt 0 5pt; }
+  h3 { font-size: {{ base_pt }}pt; color: {{ accent }}; }
+  .grid { display: flex; gap: 18pt; }
+  .grid > div { flex: 1; }
+{% endblock %}
+{% block body %}
+<div class="band">
+  {% if p.photo %}{{ s.photo(78, '#ffffff', accent2) }}{% endif %}
+  <div>
+    <h1>{{ p.name }}</h1>
+    <p class="title">{{ p.title }}</p>
+    <p>{{ p.email }} · {{ p.phone }} · {{ p.city }}</p>
+  </div>
+</div>
+<div class="content">
+  {{ s.summary(p, t) }}
+  {% for sec in p.order %}
+    {% if sec == 'experience' %}{{ s.experience(p, t) }}
+    {% elif sec == 'education' %}{{ s.education(p, t) }}
+    {% elif sec == 'projects' %}{{ s.projects(p, t) }}
+    {% elif sec == 'skills' %}<div class="grid"><div>{{ s.skills(p, t) }}</div><div>{{ s.languages(p, t) }}</div></div>
+    {% elif sec == 'extras' %}{{ s.extras(p, t) }}{% endif %}
+  {% endfor %}
+  {{ s.hard_negative_notes(hn) }}
+</div>
+{% endblock %}

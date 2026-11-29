@@ -1,0 +1,57 @@
+{# Blocs de contenu partagés par les 4 modèles. `t` = libellés traduits, `p` = profil synthétique. #}
+{% macro summary(p, t) %}
+{% if p.summary %}<section class="sec"><h2>{{ t.summary }}</h2><p>{{ p.summary }}</p></section>{% endif %}
+{% endmacro %}
+
+{% macro experience(p, t) %}
+<section class="sec"><h2>{{ t.experience }}</h2>
+{% for e in p.experience %}
+  <div class="item">
+    <h3>{{ e.role }} — {{ e.company }}</h3>
+    <p class="muted">{{ e.dates }} · {{ e.city }}</p>
+    <ul>{% for b in e.bullets %}<li>{{ b }}</li>{% endfor %}</ul>
+  </div>
+{% endfor %}
+</section>
+{% endmacro %}
+
+{% macro education(p, t) %}
+<section class="sec"><h2>{{ t.education }}</h2>
+{% for d in p.education %}
+  <div class="item"><h3>{{ d.degree }}</h3><p class="muted">{{ d.school }} · {{ d.years }}</p></div>
+{% endfor %}
+</section>
+{% endmacro %}
+
+{% macro projects(p, t) %}
+{% if p.projects %}<section class="sec"><h2>{{ t.projects }}</h2>
+<ul>{% for pr in p.projects %}<li>{{ pr }}</li>{% endfor %}</ul></section>{% endif %}
+{% endmacro %}
+
+{% macro skills(p, t) %}
+<section class="sec"><h2>{{ t.skills }}</h2><p>{{ p.skills | join(' · ') }}</p></section>
+{% endmacro %}
+
+{% macro languages(p, t) %}
+<section class="sec"><h2>{{ t.languages }}</h2><p>{{ p.languages | join(' · ') }}</p></section>
+{% endmacro %}
+
+{% macro extras(p, t) %}
+{% if p.certifications %}<section class="sec"><h2>{{ t.certifications }}</h2>
+<ul>{% for c in p.certifications %}<li>{{ c }}</li>{% endfor %}</ul></section>{% endif %}
+{% if p.interests %}<section class="sec"><h2>{{ t.interests }}</h2><p>{{ p.interests | join(' · ') }}</p></section>{% endif %}
+{% endmacro %}
+
+{% macro hard_negative_notes(hn) %}
+{% if hn.footer %}<p class="hn-footer">{{ hn.footer }}</p>{% endif %}
+{% if hn.legal %}<p class="hn-legal">{{ hn.legal }}</p>{% endif %}
+{% endmacro %}
+
+{% macro photo(size, fill, bg) %}
+{# Photo fictive : silhouette dessinée (jamais un visage réel). #}
+<svg width="{{ size }}pt" height="{{ size }}pt" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+  <rect width="100" height="100" rx="50" fill="{{ bg }}"/>
+  <circle cx="50" cy="38" r="18" fill="{{ fill }}"/>
+  <path d="M18 92 C22 66 78 66 82 92 Z" fill="{{ fill }}"/>
+</svg>
+{% endmacro %}
