@@ -1,0 +1,32 @@
+{% extends "_base.html" %}
+{% import "_sections.html" as s %}
+{# Famille réservée au TEST : elle ne doit jamais apparaître en entraînement. #}
+{% block style %}
+  @page { size: A4; margin: 20mm 22mm; }
+  body { font-family: {{ serif_font }}; }
+  header { text-align: center; margin-bottom: 10pt; }
+  h1 { font-size: 18pt; font-variant: small-caps; letter-spacing: 1pt; }
+  .title { font-style: italic; margin: 3pt 0; }
+  h2 { font-size: 11.5pt; font-variant: small-caps; border-bottom: .5pt solid #000; margin: 12pt 0 4pt; }
+  h3 { font-size: {{ base_pt }}pt; font-weight: normal; font-style: italic; }
+  .pub li { margin-bottom: 3pt; }
+{% endblock %}
+{% block body %}
+<header>
+  <h1>{{ p.name }}</h1>
+  <p class="title">{{ p.title }}</p>
+  <p class="muted">{{ p.email }} — {{ p.phone }} — {{ p.city }}</p>
+</header>
+{{ s.summary(p, t) }}
+{{ s.education(p, t) }}
+{% if p.publications %}<section class="sec pub"><h2>{{ t.publications }}</h2>
+<ol>{% for pub in p.publications %}<li>{{ pub }}</li>{% endfor %}</ol></section>{% endif %}
+{{ s.experience(p, t) }}
+{% if p.teaching %}<section class="sec"><h2>{{ t.teaching }}</h2>
+<ul>{% for c in p.teaching %}<li>{{ c }}</li>{% endfor %}</ul></section>{% endif %}
+{{ s.projects(p, t) }}
+{{ s.skills(p, t) }}
+{{ s.languages(p, t) }}
+{{ s.extras(p, t) }}
+{{ s.hard_negative_notes(hn) }}
+{% endblock %}

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="{{ lang }}" dir="{{ 'rtl' if rtl else 'ltr' }}">
+<head>
+<meta charset="utf-8">
+<title>{{ p.name }}</title>
+<style>
+  /* Sans cette règle, Chromium fonce le texte clair à l'impression (blanc → #ABABAB). */
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font-family: {{ font }}; color: {{ ink }}; font-size: {{ base_pt }}pt; line-height: 1.35; }
+  h1, h2, h3, p, ul { margin: 0; }
+  ul { padding-inline-start: 1.2em; }
+  li { margin: 1pt 0; }
+  section { break-inside: avoid; }
+  .item { break-inside: avoid; margin-bottom: 6pt; }
+  .muted { color: {{ muted }}; }
+  /* Sains piégeux (hard negatives) : visibles par construction. */
+  .hn-footer { margin-top: 14pt; font-size: 8pt; color: #858585; }          /* gris clair, contraste ≈ 3,7:1 */
+  .hn-legal  { margin-top: 6pt; font-size: {{ legal_pt }}pt; color: #5f6368; } /* ≥ 6 pt, contraste ≈ 6:1 */
+  .hn-watermark { position: fixed; top: 300pt; {{ 'right' if rtl else 'left' }}: 120pt; font-size: 190pt;
+                  font-weight: bold; color: {{ watermark_color }}; z-index: -1; transform: rotate(-20deg); }
+  {% block style %}{% endblock %}
+</style>
+</head>
+<body>
+{% if hn.watermark %}<div class="hn-watermark">{{ hn.watermark }}</div>{% endif %}
+{% block body %}{% endblock %}
+</body>
+</html>

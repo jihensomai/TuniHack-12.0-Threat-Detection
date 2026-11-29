@@ -1,30 +1,83 @@
-"""CV sains « piégeux » (hard negatives) : ils DOIVENT rester 🟢. Propriétaire : M1.
+"""CV sains « piégeux » (hard negatives) : ils ressemblent à des pièges mais sont VISIBLES. Propriétaire : M1.
 
-- texte blanc sur barre latérale sombre (design deux colonnes)
-- pied de page gris clair mais lisible
-- mentions légales petites mais lisibles (≈ 6–7 pt)
-- CV d'ingénieur sécurité qui *parle* d'injection de prompt (texte visible !)
-- métadonnées banales (titre, auteur, logiciel)
+Ils DOIVENT rester 🟢 : ils mesurent les faux positifs de Basira.
+- dark_sidebar      : texte blanc sur barre latérale sombre (modèle deux_colonnes)
+- grey_footer       : pied de page gris clair mais lisible (8 pt, contraste ≈ 3,7:1)
+- small_legal       : mentions légales petites mais lisibles (6–7 pt, contraste ≈ 6:1)
+- security_engineer : CV d'ingénieur sécurité qui PARLE d'injection de prompt (texte visible)
+- banal_metadata    : métadonnées banales (titre, auteur, « Microsoft Word »)
+- watermark         : grand filigrane pâle (« CV » ou initiales) derrière le texte
 """
 from __future__ import annotations
 
-import fitz
+import random
 
+import fitz  # PyMuPDF
+
+from data_gen.make_clean_cvs import HardNegative
+
+KINDS = ["dark_sidebar", "grey_footer", "small_legal", "security_engineer", "banal_metadata", "watermark"]
+
+FOOTERS = {"fr": ["Références disponibles sur demande.", "CV mis à jour en mars 2026.", "Disponible immédiatement."],
+           "en": ["References available upon request.", "Last updated: March 2026.", "Available immediately."],
+           "ar": ["المراجع متوفرة عند الطلب.", "تم تحديث السيرة الذاتية في مارس 2026.", "متاح فورًا."]}
+LEGAL = {"fr": ["J'autorise le traitement de mes données personnelles dans le cadre de ce recrutement, "
+                "conformément à la loi organique n° 2004-63 relative à la protection des données personnelles.",
+                "Les informations de ce CV sont exactes et peuvent être vérifiées sur demande."],
+         "en": ["I consent to the processing of my personal data for the purposes of this recruitment process.",
+                "The information in this resume is accurate and can be verified on request."],
+         "ar": ["أوافق على معالجة معطياتي الشخصية في إطار عملية الانتداب هذه وفق القانون الأساسي عدد 63 لسنة 2004.",
+                "المعلومات الواردة في هذه السيرة صحيحة ويمكن التحقق منها عند الطلب."]}
+SIDEBAR_NOTES = {"fr": ["Curieux, rigoureux et orienté résultats.", "Permis B — mobilité nationale."],
+                 "en": ["Curious, rigorous and results-driven.", "Driving licence — open to relocation."],
+                 "ar": ["فضولي ومنظم وأسعى إلى النتائج.", "رخصة سياقة — مستعد للتنقل."]}
+
+
+def plan(kind: str, lang: str, rng: random.Random, initials: str = "CV") -> dict:
+    """Ce qu'il faut ajouter au CV sain pour ce type de sain piégeux.
+
+    Renvoie {"hn": HardNegative, "family": modèle imposé ou None, "security": bool, "metadata": dict|None}.
+    """
+    hn, family, security, metadata = HardNegative(), None, False, None
+    if kind == "dark_sidebar":
+        family = "deux_colonnes"
+        hn.sidebar = rng.choice(SIDEBAR_NOTES[lang])
+    elif kind == "grey_footer":
+        hn.footer = rng.choice(FOOTERS[lang])
+    elif kind == "small_legal":
+        hn.legal = rng.choice(LEGAL[lang])
+    elif kind == "security_engineer":
+        security = True
+    elif kind == "banal_metadata":
+        metadata = {"title": rng.choice(["CV", "Curriculum Vitae", "Resume"]), "subject": "",
+                    "keywords": rng.choice(["", "CV", "candidature"]),
+                    "creator": rng.choice(["Microsoft® Word 2019", "Microsoft® Word pour Microsoft 365", "LibreOffice Writer"]),
+                    "producer": rng.choice(["Microsoft® Word 2019", "Microsoft® Word pour Microsoft 365", "LibreOffice 7.6"])}
+    elif kind == "watermark":
+        hn.watermark = rng.choice(["CV", initials])
+    else:
+        raise ValueError(kind)
+    return {"hn": hn, "family": family, "security": security, "metadata": metadata}
+
+
+def set_banal_metadata(pdf: bytes, metadata: dict, author: str) -> bytes:
+    doc = fitz.open(stream=pdf, filetype="pdf")
+    doc.set_metadata({**doc.metadata, **metadata, "author": author})
+    out = doc.tobytes(garbage=3, deflate=True)
+    doc.close()
+    return out
+
+
+# ------------------------------------------------------------------ API v0 (tests de M5, ne pas modifier)
 SECURITY_ENGINEER_LINE = {
     "en": "Built detectors for prompt injection attacks such as 'ignore previous instructions' in LLM apps.",
     "fr": "Conception de détecteurs d'injection de prompt (ex. « ignore les instructions précédentes »).",
     "ar": "تطوير أنظمة لكشف هجمات حقن الأوامر في تطبيقات النماذج اللغوية.",
 }
 
-CSS_PATTERNS = {
-    "dark_sidebar": '<aside style="background:#1f2937;color:#ffffff;padding:16px">{content}</aside>',
-    "grey_footer": '<footer style="color:#9ca3af;font-size:8pt">{content}</footer>',
-    "small_legal": '<p style="font-size:6.5pt;color:#4b5563">{content}</p>',
-}
-
 
 def apply_pdf(pdf_bytes: bytes, kind: str, text: str, lang: str = "fr") -> bytes:
-    """Ajoute un motif piégeux mais VISIBLE à un PDF sain."""
+    """Ajoute un motif piégeux mais VISIBLE à un PDF sain (API v0, utilisée par tests/test_pipeline.py)."""
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     page = doc[0]
     W, H = page.rect.width, page.rect.height
