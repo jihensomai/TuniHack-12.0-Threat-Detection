@@ -7,8 +7,8 @@
 
 | Modèle | Usage dans Basira | Source / licence | Version |
 |---|---|---|---|
-| `intfloat/multilingual-e5-small` | Embeddings du juge d'intention (`basira/intent.py`) | Hugging Face — MIT | _à compléter_ |
-| Régression logistique / gradient boosting (scikit-learn) | Juge d'intention + fusion (`intent.py`, `classifier.py`), entraînés par l'équipe sur nos données synthétiques | — | `models/*.joblib` |
+| `intfloat/multilingual-e5-small` | Embeddings du juge d'intention (`basira/intent.py`) | Hugging Face — MIT | révision `614241f6` (sentence-transformers 6.3.0) |
+| Régression logistique / gradient boosting (scikit-learn) | Juge d'intention + fusion (`intent.py`, `classifier.py`), entraînés par l'équipe sur nos données synthétiques (`evaluation/train_intent.py`, `evaluation/train_fusion.py`) | scikit-learn 1.9.1 — BSD-3 | `models/intent.joblib` (C = 3), `models/fusion.joblib` (régression logistique) — non commités, à régénérer |
 | Ollama `qwen2.5:7b-instruct` / `qwen2.5:3b-instruct` | « IA victime » de tri des CV (`screener/rank.py`) ; option : juge zero-shot | Alibaba Qwen — Apache 2.0 | _à compléter (`ollama list`)_ |
 | `protectai/deberta-v3-base-prompt-injection-v2` | (optionnel) référence générique d'injection sur texte brut | Hugging Face — Apache 2.0 | _si utilisé_ |
 | Tesseract OCR (moteur LSTM) + données `fra`, `eng`, `ara` | OCR renforcé des images, vue IA (`basira/extract.py`, T7) et OCR simple de la page, vue humaine (`basira/visibility.py`) | Apache 2.0 — build Windows UB-Mannheim ; données `tessdata` officielles (github.com/tesseract-ocr/tessdata) | **5.5.3** (`20260724`) ; `eng` livré avec l'installeur, `fra` et `ara` téléchargés depuis `tessdata` (branche `main`) |
