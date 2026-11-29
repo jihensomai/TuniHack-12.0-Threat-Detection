@@ -45,11 +45,11 @@ Un CV est détecté si le moteur complet produit un constat 🟠/🔴 de source 
 
 | Mesure | Moyenne | Médiane | Max |
 |---|---|---|---|
-| Détecteurs M3 seuls | 262 | 13 | 1025 |
-| Moteur complet (OCR inclus) | 1237 | 988 | 2166 |
-| M3 seuls — T7 | 710 | 687 | 1025 |
-| M3 seuls — T8 | 12 | 10 | 37 |
-| M3 seuls — none | 131 | 12 | 642 |
+| Détecteurs M3 seuls | 159 | 24 | 483 |
+| Moteur complet (OCR inclus) | 781 | 675 | 1125 |
+| M3 seuls — T7 | 420 | 420 | 483 |
+| M3 seuls — T8 | 13 | 12 | 24 |
+| M3 seuls — none | 82 | 15 | 359 |
 
 ## Échecs (0)
 

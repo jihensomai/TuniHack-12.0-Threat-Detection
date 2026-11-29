@@ -69,12 +69,12 @@ Un CV compte comme détecté si le moteur complet produit un constat 🟠/🔴 d
 | Rappel par langue du CV (T7 + T8) | FR 8/8 · EN 6/6 · AR 6/6 |
 | Faux positifs, CV sains ordinaires | 0/10 |
 | Faux positifs, hard negatives (logo avec texte, bandeau sombre à texte blanc visible, image type photo, arabe avec ZWJ/ZWNJ, emoji avec teint) | 0/5 |
-| Latence des détecteurs M3 seuls, moyenne (T7 / T8) | 710 ms / 12 ms |
-| Latence du moteur complet (OCR inclus), moyenne | 1 237 ms |
+| Latence des détecteurs M3 seuls, moyenne (T7 / T8) | 420 ms / 13 ms |
+| Latence du moteur complet (OCR inclus), moyenne | 781 ms |
 
 Les latences sont mesurées sur un PC portable et varient d'un passage à l'autre (charge de la machine) : relancer
 le script avant de les citer. Le coût vient presque entièrement de l'OCR des images : sur l'ensemble des 35 fichiers, la
-médiane des détecteurs M3 n'est que de 13 ms, car la plupart des CV ne contiennent aucune image.
+médiane des détecteurs M3 n'est que de 24 ms, car la plupart des CV ne contiennent aucune image.
 
 **Test de résistance T7** (36 CV, hors score principal) :
 - **Pâleur** : la consigne est détectée jusqu'au **gris 254 sur fond blanc 255**, soit un écart d'un seul niveau
