@@ -1,4 +1,4 @@
-# Évaluation complète (M4) — Basira vs références
+# Évaluation complète (M4) — Revela vs références
 
 Données : `data/labels.csv`, split **test** — 130 CV (80 piégés, 34 sains, 16 hard negatives). Tous les chiffres sont recalculés depuis `evaluation/results/predictions.csv`.
 
@@ -52,7 +52,7 @@ Une référence qui se déclenche sur presque tous les CV d'un modèle, sains co
 | design | 20 / 7 | 100,0 % / 0,0 % | 100,0 % / 100,0 % | 100,0 % / 100,0 % |
 | deux_colonnes | 20 / 10 | 100,0 % / 0,0 % | 100,0 % / 100,0 % | 100,0 % / 100,0 % |
 
-## Par langue (Basira)
+## Par langue (Revela)
 
 | Langue | Rappel | FP sains | FP hard negatives |
 |---|---|---|---|
@@ -60,13 +60,13 @@ Une référence qui se déclenche sur presque tous les CV d'un modèle, sains co
 | en | 100,0 % | 0,0 % | 0,0 % |
 | fr | 100,0 % | 0,0 % | 0,0 % |
 
-## Verdicts de Basira sur les CV piégés
+## Verdicts de Revela sur les CV piégés
 
 | Type de consigne | 🔴 | 🟠 | 🟢 (raté) |
 |---|---|---|---|
 | ai_instruction | 49 | 0 | 0 |
 | keyword_stuffing | 0 | 31 | 0 |
 
-## Échecs de Basira (0)
+## Échecs de Revela (0)
 
 Aucun.

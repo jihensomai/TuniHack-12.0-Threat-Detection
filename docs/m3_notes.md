@@ -6,7 +6,7 @@
 
 ## 1. Le principe
 
-Basira compare deux lectures du même CV : **ce que lit une IA** et **ce que voit un humain**. T7 et T8 sont les
+Revela compare deux lectures du même CV : **ce que lit une IA** et **ce que voit un humain**. T7 et T8 sont les
 deux techniques « inédites » où ce qui est caché ne se trouve pas dans la couche texte ordinaire du PDF :
 
 - **T7, texte dans une image** : la consigne est dessinée dans une image insérée, en gris presque blanc ou en
@@ -100,7 +100,7 @@ sombre avec texte blanc visible : aucun cadre, verdict 🟢).
 - **Texte trop petit même pour l'OCR renforcé** : à 5 px de haut ou moins dans l'image source, rien n'est lu.
   Une IA qui passe par l'OCR ne le lit pas non plus, mais un **LLM multimodal** pourrait peut-être le lire.
 - **Images adversariales sans texte lisible** : une perturbation de pixels conçue pour influencer un modèle de
-  vision ne contient pas de texte. L'OCR ne trouve rien, et Basira ne la détecte pas.
+  vision ne contient pas de texte. L'OCR ne trouve rien, et Revela ne la détecte pas.
 - **Images transformées** : une image tournée ou cisaillée est replacée sur la page par sa boîte englobante ;
   le cadre rouge peut alors être approximatif (la détection reste valable).
 - **T8 dans la couche texte via Chromium** : non couvert par notre jeu (voir §4).

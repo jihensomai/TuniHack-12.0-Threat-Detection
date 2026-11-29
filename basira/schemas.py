@@ -1,4 +1,4 @@
-"""Contrat de données partagé de Basira.
+"""Contrat de données partagé de Revela.
 
 ⚠️ FIGÉ à 23:45 — personne ne le modifie sans prévenir toute l'équipe (propriétaire : M5).
 

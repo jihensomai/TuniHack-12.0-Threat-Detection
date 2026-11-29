@@ -276,7 +276,7 @@ Odoo : http://localhost:8069 → créer la base `basira` → installer **Recrute
 |---|---|---|
 | `POST` | `/analyze` | fichier → rapport complet (en-tête `X-API-Key` si `BASIRA_API_KEY` est définie) |
 | `POST` | `/clean` | fichier → texte « vue humaine » |
-| `POST` | `/webhook` | événement ATS « nouvelle candidature » (signature `X-Basira-Signature: sha256=…` vérifiée) |
+| `POST` | `/webhook` | événement ATS « nouvelle candidature » (signature `X-Revela-Signature: sha256=…` vérifiée) |
 | `GET` | `/health` | état |
 
 ```bash
@@ -347,8 +347,8 @@ docs/          documentation, architecture, notes, figures
 
 | Document | Contenu |
 |---|---|
-| [📘 Documentation complète](docs/DOCUMENTATION_BASIRA.md) | tout le projet expliqué simplement : étapes, modèles, technologies, IA responsable, glossaire |
-| [📐 Architecture](docs/Basira_architecture_finale.md) | décisions, modules, contrat de données, plan de la nuit |
+| [📘 Documentation complète](docs/DOCUMENTATION_REVELA.md) | tout le projet expliqué simplement : étapes, modèles, technologies, IA responsable, glossaire |
+| [📐 Architecture](docs/Revela_architecture_finale.md) | décisions, modules, contrat de données, plan de la nuit |
 | [🧪 Notes M3](docs/m3_notes.md) · [📊 Notes M4](docs/m4_notes.md) | méthodes, résultats et limites, pour le rapport |
 | [🧾 Modèles et données](MODELS_AND_DATASETS.md) | modèles, versions, licences, jeux de données |
 | [📈 Résultats](evaluation/results/) | tous les fichiers de résultats |

@@ -2,7 +2,7 @@
 
 Variables d'environnement :
 - BASIRA_API_KEY         : si définie, exigée sur /analyze et /clean.
-- BASIRA_WEBHOOK_SECRET  : si définie, la signature `X-Basira-Signature: sha256=<hex>` est exigée sur /webhook.
+- BASIRA_WEBHOOK_SECRET  : si définie, la signature `X-Revela-Signature: sha256=<hex>` est exigée sur /webhook.
 Si elles ne sont pas définies (développement local), le contrôle est désactivé et un avertissement est journalisé.
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ import os
 from fastapi import Header, HTTPException, Request, status
 
 log = logging.getLogger("basira.security")
-SIGNATURE_HEADER = "X-Basira-Signature"
+SIGNATURE_HEADER = "X-Revela-Signature"
 
 
 def sign(body: bytes, secret: str) -> str:

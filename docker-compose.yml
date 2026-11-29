@@ -1,5 +1,5 @@
-# Odoo 17 + Postgres + Basira API + Streamlit (+ Ollama et plan B en profils optionnels)
-#   docker compose up -d                       → Odoo, Basira API, Streamlit
+# Odoo 17 + Postgres + Revela API + Streamlit (+ Ollama et plan B en profils optionnels)
+#   docker compose up -d                       → Odoo, Revela API, Streamlit
 #   docker compose --profile llm up -d         → + Ollama (IA de tri locale)
 #   docker compose --profile mock up -d        → + faux ATS (plan B)
 # Copier .env.example en .env avant le premier lancement.

@@ -1,6 +1,6 @@
 """CV sains « piégeux » (hard negatives) : ils ressemblent à des pièges mais sont VISIBLES. Propriétaire : M1.
 
-Ils DOIVENT rester 🟢 : ils mesurent les faux positifs de Basira.
+Ils DOIVENT rester 🟢 : ils mesurent les faux positifs de Revela.
 - dark_sidebar      : texte blanc sur barre latérale sombre (modèle deux_colonnes)
 - grey_footer       : pied de page gris clair mais lisible (8 pt, contraste ≈ 3,7:1)
 - small_legal       : mentions légales petites mais lisibles (6–7 pt, contraste ≈ 6:1)

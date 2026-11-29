@@ -1,4 +1,4 @@
-# Basira — déploiement on-premise (aucun appel cloud)
+# Revela — déploiement on-premise (aucun appel cloud)
 FROM python:3.11-slim
 
 RUN apt-get update \

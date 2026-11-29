@@ -94,7 +94,7 @@ def report(test: pd.DataFrame, f1_model_cv: float, f1_rules_cv: float, C: float,
            "| Juge | F1 macro |", "|---|---|",
            f"| Embeddings + régression logistique | {_fmt(f1_model_cv)} |",
            f"| Règles de secours (`basira/intent.py`) | {_fmt(f1_rules_cv)} |", "",
-           f"→ **{'Le modèle est utilisé par Basira' if use_model else 'Les règles restent utilisées'}** "
+           f"→ **{'Le modèle est utilisé par Revela' if use_model else 'Les règles restent utilisées'}** "
            "(`models/intent.joblib`).", "",
            "## Test (une seule évaluation)", "",
            "| | Modèle | Règles |", "|---|---|---|",

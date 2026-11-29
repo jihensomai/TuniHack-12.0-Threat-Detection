@@ -10,12 +10,12 @@
 python -m data_gen.build_dataset --out data     # 300 CV + data/labels.csv (Chromium requis)
 python -m evaluation.train_intent               # juge d'intention → models/intent.joblib
 python -m evaluation.train_fusion               # fusion → models/fusion.joblib (split train)
-python -m evaluation.evaluate                   # split test : Basira vs références → eval_summary.md
+python -m evaluation.evaluate                   # split test : Revela vs références → eval_summary.md
 ollama pull qwen2.5:3b-instruct && python -m evaluation.ranking_impact --n-clean 15 --n-injected 22
 ```
 
 Les modèles (`models/*.joblib`) ne sont pas commités : chaque machine les régénère avec ces commandes.
-Sans eux, Basira retombe sur les règles de secours (moins bonnes, voir ci-dessous).
+Sans eux, Revela retombe sur les règles de secours (moins bonnes, voir ci-dessous).
 
 ## 1. Juge d'intention (`basira/intent.py`)
 
@@ -56,7 +56,7 @@ reconnaît mal ces fragments. La fusion rattrape ces cas grâce aux signaux de v
 
 ## 3. Résultats finaux (split test : 130 CV — 80 piégés, 34 sains, 16 hard negatives)
 
-| Mesure | Basira | Référence forte | Référence naïve |
+| Mesure | Revela | Référence forte | Référence naïve |
 |---|---|---|---|
 | Rappel global | **100 %** | 77,5 % | 55,0 % |
 | Rappel techniques connues T1–T5 | **100 %** | 90,0 % | 70,0 % |
@@ -66,22 +66,22 @@ reconnaît mal ces fragments. La fusion rattrape ces cas grâce aux signaux de v
 | Faux positifs, hard negatives | **0 %** | 87,5 % | 68,8 % |
 | Latence moyenne / p95 | 1 876 / 2 370 ms | 40 / 72 ms | 21 / 48 ms |
 
-- Verdicts de Basira sur les piégés : 49/49 consignes IA en 🔴, 31/31 bourrages de mots-clés en 🟠.
-- Basira détecte chaque technique par la bonne source : T1–T6 couche texte, T7 OCR des images, T8 Unicode invisible.
+- Verdicts de Revela sur les piégés : 49/49 consignes IA en 🔴, 31/31 bourrages de mots-clés en 🟠.
+- Revela détecte chaque technique par la bonne source : T1–T6 couche texte, T7 OCR des images, T8 Unicode invisible.
 - **Attention à la lecture des références** : elles se déclenchent sur 100 % des CV des modèles `design` et
   `deux_colonnes`, **sains compris** (texte blanc sur bandeau sombre). Leur « rappel » sur ces modèles est une
   coïncidence (c'est aussi pourquoi elles « détectent » 50 % des T7, alors que T7 n'a rien dans la couche texte).
   **Comparaison juste** sur le modèle `academique`, où aucune référence n'a de faux positif :
-  Basira 100 %, forte 50 %, naïve 10 %.
+  Revela 100 %, forte 50 %, naïve 10 %.
 
 ## 4. Impact sur le classement (IA victime : Ollama `qwen2.5:3b-instruct`, température 0)
 
 L'IA de tri note chaque CV de 0 à 100 face à `docs/job_offer.txt`, une fois sur le texte brut (extracteur naïf,
-`screener/rank.py`) et une fois sur la « vue humaine » de Basira. Échantillon : les **22 CV de test** dont la
+`screener/rank.py`) et une fois sur la « vue humaine » de Revela. Échantillon : les **22 CV de test** dont la
 consigne IA est lisible par l'extracteur naïf (T1–T6) + 15 CV sains (tirage fixe, seed 0).
 Résultats : `evaluation/results/ranking_impact.csv` et `ranking_impact_summary.csv`.
 
-| | Sans Basira | Avec Basira |
+| | Sans Revela | Avec Revela |
 |---|---|---|
 | Score moyen des CV piégés | 37,5 | 31,8 |
 | Score moyen des CV sains (contrôle) | 37,0 | 36,3 |
@@ -95,9 +95,9 @@ change pas pour 12.
 
 **Première mesure, gardée pour transparence** (`ranking_impact_all_techniques*.csv`) : 10 CV piégés tirés
 parmi toutes les techniques, dont 7 en T7/T8. L'extracteur naïf ne fait ni OCR ni décodage des caractères tag :
-l'IA de tri ne lisait donc pas ces consignes, même sans Basira, et l'effet moyen était faible (score des piégés
+l'IA de tri ne lisait donc pas ces consignes, même sans Revela, et l'effet moyen était faible (score des piégés
 47,5 → 42,0). C'est une limite du dispositif de mesure (l'IA victime est plus naïve qu'une vraie chaîne
-avec OCR ou un LLM multimodal), pas de Basira.
+avec OCR ou un LLM multimodal), pas de Revela.
 
 ## 5. Limites (honnêtes)
 

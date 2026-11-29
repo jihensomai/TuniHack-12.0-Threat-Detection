@@ -98,7 +98,7 @@ def main() -> None:
         x("hr.applicant.category", "write", ids, {"color": 1})
     else:
         x("hr.applicant.category", "create", {"name": tag, "color": 1})
-    old = x("hr.applicant.category", "search", [["name", "ilike", "Basira"]])
+    old = x("hr.applicant.category", "search", [["name", "ilike", "Basira"]])  # anciens tags (ancien nom du projet)
     if old:
         x("hr.applicant.category", "unlink", old)
     print(f"tag « {tag} » en rouge")

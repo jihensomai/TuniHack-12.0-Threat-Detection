@@ -44,7 +44,7 @@ def main() -> None:
     while time.time() - t0 < a.wait:
         app = x("hr.applicant", "read", [aid], fields=["categ_ids"])[0]
         notes = x("mail.message", "search_read", [["model", "=", "hr.applicant"], ["res_id", "=", aid],
-                                                   ["body", "ilike", "Basira"]], fields=["body"], limit=1)
+                                                   ["body", "ilike", "Revela"]], fields=["body"], limit=1)
         if app["categ_ids"] or notes:
             tags = x("hr.applicant.category", "read", app["categ_ids"], fields=["name"])
             print(f"tags : {[t['name'] for t in tags]}  ({time.time() - t0:.0f} s)")

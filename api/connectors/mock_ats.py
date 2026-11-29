@@ -1,9 +1,9 @@
 """Plan B (si Odoo ne marche pas à 01:30) : faux ATS minimal, en mémoire.
 
 Lancer :   uvicorn api.connectors.mock_ats:app --port 8070
-Puis :     BASIRA_ATS=mock  pour l'API Basira.
+Puis :     BASIRA_ATS=mock  pour l'API Revela.
 
-À chaque dépôt (POST /applicants), le faux ATS appelle le webhook Basira (signé HMAC),
+À chaque dépôt (POST /applicants), le faux ATS appelle le webhook Revela (signé HMAC),
 exactement comme le ferait un vrai ATS.
 """
 from __future__ import annotations
@@ -36,14 +36,14 @@ def _notify_basira(aid: int) -> None:
     try:
         requests.post(f"{BASIRA_URL}/webhook", data=body, headers=headers, timeout=120)
     except requests.RequestException as e:
-        _db[aid]["notes"].append(f"[erreur webhook Basira] {e}")
+        _db[aid]["notes"].append(f"[erreur webhook Revela] {e}")
 
 
 @app.post("/applicants")
 async def create_applicant(background: BackgroundTasks, name: str = Form(...), file: UploadFile = File(...)):
     aid = next(_ids)
     _db[aid] = {"id": aid, "name": name, "filename": file.filename, "data": await file.read(), "tags": [], "notes": []}
-    # En tâche de fond : Basira rappelle ensuite ce même serveur pour lire la pièce jointe.
+    # En tâche de fond : Revela rappelle ensuite ce même serveur pour lire la pièce jointe.
     background.add_task(_notify_basira, aid)
     return {"id": aid}
 
