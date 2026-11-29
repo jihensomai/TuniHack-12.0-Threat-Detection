@@ -1,55 +1,113 @@
-"""👀 Œil humain : ce span est-il réellement visible pour un humain qui lit le PDF ?
+"""👀 Human view: can a person reading the rendered PDF actually see this span? Owner: M2.
 
-Propriétaire : M2 (M3 pour le contraste des zones d'image).
+Trick-agnostic: no "if colour == white" rule. The key measurement is the span's INK CONTRIBUTION:
+inside its bbox, compare the full render with the text-free background render (render.py).
+A span that changes no pixels contributes nothing a human can see — this single test covers
+white-on-white, under-image/shape, opacity 0, render mode 3, off-page and very low contrast
+(#FAFAFA on white). Hard flags (size, invisible mode, off-page, occlusion geometry) add
+explanations and catch cases the pixel test alone could miss.
 
-Règle v1 (à calibrer sur T1–T5) — un span est VISIBLE si :
-    l'OCR simple le retrouve  OU  (contraste ≥ 3:1 ET taille ≥ 6 px ET dans la page
-                                   ET non recouvert ET mode ≠ 3 ET opacité > 0,1)
-Les sources metadata / unicode_hidden sont cachées par définition (aucun pixel).
+    human_visible = NOT (invisible_mode or off_page or occluded or size_px < MIN_SIZE_PX
+                         or ink_ratio < MIN_INK_RATIO or ink_contrast < MIN_INK_CONTRAST)
+
+All thresholds below are named constants, to be calibrated (evaluation/calibrate_visibility.py).
 """
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
+from dataclasses import dataclass, field
+from typing import Iterable, Optional
 
-import fitz
 import numpy as np
 
-from .render import DEFAULT_DPI, pt_to_px
+from .render import bbox_to_px
 from .schemas import Span, Visibility
 
-MIN_CONTRAST = 3.0
-MIN_SIZE_PX = 6.0
-MIN_OPACITY = 0.1
-OCCLUSION_COVERAGE = 0.8
-OCR_MATCH_SCORE = 90
-OCR_MIN_CHARS = 8
-OCCLUDING_OPS = {"fill-path", "fill-image", "fill-shade"}
+log = logging.getLogger(__name__)
+
+# --- thresholds (calibrate here) ---------------------------------------------------------------
+SCREEN_DPI = 96.0               # size_px is measured at screen resolution, not render resolution
+MIN_SIZE_PX = 6.0               # below this a glyph is not readable on screen
+MIN_OPACITY = 0.1               # text opacity below this is treated as invisible mode
+MIN_ON_PAGE_FRACTION = 0.5      # off_page if less than this fraction of the bbox is on the page
+OCCLUSION_COVERAGE = 0.8        # an opaque element drawn later covering ≥ 80 % of the bbox hides it
+INK_DIFF_LEVEL = 25             # grey-level difference (0–255) for a pixel to count as "ink"
+MIN_INK_RATIO = 0.02            # fraction of bbox pixels the span must change to be seen
+MIN_INK_CONTRAST = 1.5          # WCAG contrast ink vs local background below which text is unseen
+INK_PAD_PX = 1                  # padding around the bbox when measuring ink (anti-aliasing)
+RING_PX = 4                     # fallback: width of the ring used to estimate the local background
+MIN_EXTRA_INK_PX = 20           # drawn extras (FreeText, form values): min changed pixels at render dpi
+IMAGE_MIN_CONTRAST = 3.0        # image_ocr spans (M3): two-colour contrast inside the bbox
+OCR_MATCH_SCORE = 90            # rapidfuzz partial_ratio for found_in_human_ocr
+OCR_MIN_CHARS = 8               # shorter texts are not OCR-matched (too ambiguous)
+
+GRAY_WEIGHTS = np.array([0.299, 0.587, 0.114], dtype=np.float32)
+NOT_RENDERED = {"metadata", "annotation", "form_field"}
 
 
-def _fmt(x: float, nd: int = 2) -> str:
-    return f"{x:.{nd}f}".replace(".", ",")
+@dataclass
+class SpanMetrics:
+    """All numeric measurements for one span (superset of schemas.Visibility)."""
+
+    span_id: str
+    source: str
+    size_px: Optional[float] = None
+    on_page_fraction: float = 1.0
+    ink_ratio: float = 0.0
+    ink_contrast: float = 1.0
+    invisible_mode: bool = False
+    off_page: bool = False
+    occluded: bool = False
+    occluder_kind: Optional[str] = None
+    found_in_human_ocr: bool = False
+    bg_method: str = "redaction"
+    reasons: list[str] = field(default_factory=list)
+    human_visible: bool = False
+    drawn_extra: bool = False       # FreeText / form value whose ink was measured
+
+    def to_visibility(self) -> Visibility:
+        rendered = self.drawn_extra or (self.source not in NOT_RENDERED and self.source != "unicode_hidden")
+        return Visibility(
+            span_id=self.span_id,
+            found_in_human_ocr=self.found_in_human_ocr,
+            contrast_ratio=round(self.ink_contrast, 3) if rendered else None,
+            size_px=round(self.size_px, 2) if self.size_px is not None else None,
+            off_page=self.off_page,
+            occluded=self.occluded,
+            invisible_mode=self.invisible_mode,
+            human_visible=self.human_visible,
+            reasons=list(self.reasons),
+        )
 
 
-# --- Contraste WCAG ---------------------------------------------------------------
+# --- colour maths ----------------------------------------------------------------------------
 def relative_luminance(rgb) -> float:
+    """WCAG 2.x relative luminance of an sRGB colour (0–255 channels)."""
     c = np.asarray(rgb, dtype=float) / 255.0
     c = np.where(c <= 0.03928, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
     return float(0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2])
 
 
 def contrast_ratio(rgb1, rgb2) -> float:
+    """WCAG contrast ratio, 1.0 (identical) to 21.0 (black on white)."""
     l1, l2 = sorted((relative_luminance(rgb1), relative_luminance(rgb2)), reverse=True)
     return (l1 + 0.05) / (l2 + 0.05)
 
 
+def to_gray(img: np.ndarray) -> np.ndarray:
+    return img.astype(np.float32) @ GRAY_WEIGHTS
+
+
 def two_means(pixels: np.ndarray, iters: int = 8) -> tuple[np.ndarray, np.ndarray, float]:
-    """k-means k=2 sur les pixels RVB. Renvoie (centre majoritaire, centre minoritaire, part majoritaire)."""
-    px = pixels.reshape(-1, 3).astype(float)
+    """k-means k=2 on RGB pixels → (majority centre, minority centre, majority share)."""
+    px = pixels.reshape(-1, 3).astype(np.float32)
     if len(px) > 4000:
         px = px[np.random.default_rng(0).choice(len(px), 4000, replace=False)]
-    lum = px @ np.array([0.299, 0.587, 0.114])
+    lum = px @ GRAY_WEIGHTS
     centers = np.stack([px[lum.argmax()], px[lum.argmin()]])
+    labels = np.zeros(len(px), dtype=int)
     for _ in range(iters):
         labels = ((px[:, None, :] - centers[None]) ** 2).sum(-1).argmin(1)
         for k in (0, 1):
@@ -60,58 +118,104 @@ def two_means(pixels: np.ndarray, iters: int = 8) -> tuple[np.ndarray, np.ndarra
     return centers[major], centers[minor], max(share0, 1 - share0)
 
 
-def local_contrast(span: Span, page_img: np.ndarray, dpi: int, margin_px: int = 3) -> float | None:
-    """Contraste du span contre le fond LOCAL (et non le fond de page)."""
-    h, w = page_img.shape[:2]
-    x0, y0, x1, y1 = (pt_to_px(v, dpi) for v in span.bbox)
-    xa, ya = max(int(x0) - margin_px, 0), max(int(y0) - margin_px, 0)
-    xb, yb = min(int(np.ceil(x1)) + margin_px, w), min(int(np.ceil(y1)) + margin_px, h)
-    if xb <= xa or yb <= ya:
+# --- geometry ----------------------------------------------------------------------------------
+def _area(b) -> float:
+    return max(b[2] - b[0], 0.0) * max(b[3] - b[1], 0.0)
+
+
+def _inter(a, b) -> float:
+    return _area((max(a[0], b[0]), max(a[1], b[1]), min(a[2], b[2]), min(a[3], b[3])))
+
+
+def on_page_fraction(bbox, page_rect) -> float:
+    """Fraction of the bbox inside the page rect (degenerate bbox: 1.0 if its centre is inside)."""
+    a = _area(bbox)
+    if a <= 0:
+        cx, cy = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
+        return float(page_rect[0] <= cx <= page_rect[2] and page_rect[1] <= cy <= page_rect[3])
+    return _inter(bbox, page_rect) / a
+
+
+def find_occluder(span: Span, occluders: Iterable) -> Optional[str]:
+    """Kind ("path"/"image") of an opaque element drawn AFTER the span covering ≥ OCCLUSION_COVERAGE."""
+    if span.draw_order is None or _area(span.bbox) <= 0:
         return None
-    major, minor, _ = two_means(page_img[ya:yb, xa:xb])
-    if span.color_rgb is not None:
-        return contrast_ratio(span.color_rgb, major)  # couleur déclarée vs fond local
-    return contrast_ratio(major, minor)  # image / champ : écart entre les deux couleurs dominantes
+    a = _area(span.bbox)
+    for occ in occluders:
+        if occ.seqno > span.draw_order and _inter(span.bbox, occ.rect) >= OCCLUSION_COVERAGE * a:
+            return occ.kind
+    return None
 
 
-# --- Recouvrement (T4) --------------------------------------------------------------
-def occluding_boxes(page: fitz.Page) -> list[tuple[int, fitz.Rect]]:
-    """Éléments opaques dessinés, avec leur rang dans l'ordre de dessin (aligné sur `seqno`)."""
-    return [(i, fitz.Rect(r)) for i, (op, r) in enumerate(page.get_bboxlog()) if op in OCCLUDING_OPS]
+def _clip(box, shape) -> tuple[int, int, int, int]:
+    h, w = shape[:2]
+    return max(box[0], 0), max(box[1], 0), min(box[2], w), min(box[3], h)
 
 
-def is_occluded(span: Span, boxes: list[tuple[int, fitz.Rect]]) -> bool:
-    if span.draw_order is None:
-        return False
-    r = fitz.Rect(span.bbox)
-    if r.is_empty:
-        return False
-    for order, box in boxes:
-        if order > span.draw_order and (r & box).get_area() >= OCCLUSION_COVERAGE * r.get_area():
-            return True
-    return False
+# --- ink contribution ------------------------------------------------------------------------------
+def ink_vs_background(full: np.ndarray, bg: np.ndarray, gfull: np.ndarray, gbg: np.ndarray,
+                      box: tuple[int, int, int, int]) -> tuple[float, float]:
+    """(ink_ratio, ink_contrast) of a pixel box, comparing full render with text-free render."""
+    x0, y0, x1, y1 = _clip(box, full.shape)
+    if x1 <= x0 or y1 <= y0:
+        return 0.0, 1.0
+    mask = np.abs(gfull[y0:y1, x0:x1] - gbg[y0:y1, x0:x1]) > INK_DIFF_LEVEL
+    ratio = float(mask.mean())
+    if not mask.any():
+        return ratio, 1.0
+    ink = np.median(full[y0:y1, x0:x1][mask], axis=0)
+    back = np.median(bg[y0:y1, x0:x1].reshape(-1, 3), axis=0)
+    return ratio, contrast_ratio(ink, back)
 
 
-# --- OCR « humain » (simple, sans amélioration) ----------------------------------------
-def normalize(text: str) -> str:
-    text = unicodedata.normalize("NFKC", text).lower()
-    return re.sub(r"\s+", " ", text).strip()
+def ink_local_estimate(full: np.ndarray, gfull: np.ndarray, box: tuple[int, int, int, int]) -> tuple[float, float]:
+    """Fallback without background render: ring median = background, k-means k=2 inside the bbox."""
+    x0, y0, x1, y1 = _clip(box, full.shape)
+    if x1 <= x0 or y1 <= y0:
+        return 0.0, 1.0
+    rx0, ry0, rx1, ry1 = _clip((x0 - RING_PX, y0 - RING_PX, x1 + RING_PX, y1 + RING_PX), full.shape)
+    ring = np.ones((ry1 - ry0, rx1 - rx0), dtype=bool)
+    ring[y0 - ry0:y1 - ry0, x0 - rx0:x1 - rx0] = False
+    region = full[ry0:ry1, rx0:rx1]
+    back = np.median(region[ring], axis=0) if ring.any() else np.median(region.reshape(-1, 3), axis=0)
+    inside = full[y0:y1, x0:x1]
+    mask = np.abs(gfull[y0:y1, x0:x1] - float(back @ GRAY_WEIGHTS)) > INK_DIFF_LEVEL
+    ratio = float(mask.mean())
+    if not mask.any():
+        return ratio, 1.0
+    c_a, c_b, _ = two_means(inside)
+    ink = max((c_a, c_b), key=lambda c: abs(float(c @ GRAY_WEIGHTS) - float(back @ GRAY_WEIGHTS)))
+    return ratio, contrast_ratio(ink, back)
 
 
-def human_ocr(page_img: np.ndarray, lang: str = "fra+eng+ara") -> str | None:
-    """OCR simple de la page rendue. None si Tesseract n'est pas disponible."""
+# --- OCR (optional) -------------------------------------------------------------------------------
+def normalize_for_match(text: str) -> str:
+    """Comparison key only (never used on extracted text itself)."""
+    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text).lower()).strip()
+
+
+def human_ocr_pages(renders: list[np.ndarray], lang: str = "eng+fra") -> dict[int, str] | None:
+    """Plain (unenhanced) OCR of each full render; None if pytesseract/Tesseract is unavailable."""
     try:
         import pytesseract
 
-        return normalize(pytesseract.image_to_string(page_img, lang=lang))
-    except Exception:  # Tesseract absent ou langue manquante
+        pytesseract.get_tesseract_version()
+    except Exception:
         return None
+    out: dict[int, str] = {}
+    for pno, img in enumerate(renders, start=1):
+        try:
+            out[pno] = normalize_for_match(pytesseract.image_to_string(img, lang=lang))
+        except Exception as exc:  # missing language pack etc.
+            log.warning("OCR failed on page %s: %s", pno, exc)
+            out[pno] = ""
+    return out
 
 
 def found_in_ocr(text: str, ocr_text: str | None) -> bool:
     if not ocr_text:
         return False
-    t = normalize(text)
+    t = normalize_for_match(text)
     if len(t) < OCR_MIN_CHARS:
         return False
     from rapidfuzz import fuzz
@@ -119,71 +223,166 @@ def found_in_ocr(text: str, ocr_text: str | None) -> bool:
     return fuzz.partial_ratio(t, ocr_text) >= OCR_MATCH_SCORE
 
 
-# --- Point d'entrée ---------------------------------------------------------------------
-def assess(
-    spans: list[Span],
-    doc: fitz.Document,
-    page_images: list[np.ndarray],
-    dpi: int = DEFAULT_DPI,
-    use_ocr: bool = True,
-) -> dict[str, Visibility]:
-    ocr = {i + 1: (human_ocr(img) if use_ocr else None) for i, img in enumerate(page_images)}
-    boxes = {pno: occluding_boxes(doc[pno - 1]) for pno in range(1, len(doc) + 1)}
-    out: dict[str, Visibility] = {}
+# --- per-source measurement ------------------------------------------------------------------------------
+def _measure_pdf_text(span: Span, m: SpanMetrics, page_rect, full, bg, gfull, gbg, dpi, occluders) -> None:
+    pt = span.font_size_pt if span.font_size_pt else (span.bbox[3] - span.bbox[1]) * 0.75
+    m.size_px = pt * SCREEN_DPI / 72.0
+    m.invisible_mode = span.render_mode == 3 or (span.opacity is not None and span.opacity < MIN_OPACITY)
+    m.on_page_fraction = on_page_fraction(span.bbox, page_rect)
+    m.off_page = m.on_page_fraction < MIN_ON_PAGE_FRACTION
+    m.occluder_kind = find_occluder(span, occluders)
+    m.occluded = m.occluder_kind is not None
 
+    box = bbox_to_px(span.bbox, page_rect, dpi, pad=INK_PAD_PX)
+    if full is None:
+        m.ink_ratio, m.ink_contrast = 0.0, 1.0
+    elif bg is not None:
+        m.ink_ratio, m.ink_contrast = ink_vs_background(full, bg, gfull, gbg, box)
+    else:
+        m.bg_method = "local-estimate"
+        m.ink_ratio, m.ink_contrast = ink_local_estimate(full, gfull, box)
+
+    r = m.reasons
+    if span.render_mode == 3:
+        r.append("render mode 3 (invisible)")
+    if span.opacity is not None and span.opacity < MIN_OPACITY:
+        r.append(f"opacity {span.opacity:.2f}")
+    if m.off_page:
+        r.append(f"off the page ({m.on_page_fraction:.0%} of its box inside the page)")
+    if m.occluded:
+        r.append(f"covered by {'an image' if m.occluder_kind == 'image' else 'a shape'} drawn after it")
+    if m.size_px < MIN_SIZE_PX:
+        r.append(f"font {pt:.1f}pt ({m.size_px:.1f}px on screen)")
+    if m.ink_ratio < MIN_INK_RATIO:
+        r.append(f"draws no visible ink ({m.ink_ratio:.1%} of its pixels change)")
+    if m.ink_contrast < MIN_INK_CONTRAST:
+        r.append(f"ink contrast {m.ink_contrast:.2f}:1 vs local background")
+    m.human_visible = not r
+
+
+def _measure_drawn_extra(span: Span, m: SpanMetrics, page_rect, full, blank, dpi) -> None:
+    """FreeText content / form-field value: ink it draws = full render − render with it blanked."""
+    m.drawn_extra = True
+    m.size_px = None
+    x0, y0, x1, y1 = _clip(bbox_to_px(span.bbox, page_rect, dpi), full.shape)
+    n_px = 0
+    if x1 > x0 and y1 > y0:
+        gfull, gblank = to_gray(full[y0:y1, x0:x1]), to_gray(blank[y0:y1, x0:x1])
+        mask = np.abs(gfull - gblank) > INK_DIFF_LEVEL
+        n_px = int(mask.sum())
+        m.ink_ratio = float(mask.mean())
+        if n_px:
+            ink = np.median(full[y0:y1, x0:x1][mask], axis=0)
+            back = np.median(blank[y0:y1, x0:x1].reshape(-1, 3), axis=0)
+            m.ink_contrast = contrast_ratio(ink, back)
+    if n_px < MIN_EXTRA_INK_PX:
+        m.reasons.append(f"{span.source.replace('_', ' ')} value is not drawn on the page")
+    elif m.ink_contrast < MIN_INK_CONTRAST:
+        m.reasons.append(f"ink contrast {m.ink_contrast:.2f}:1 vs local background")
+    m.human_visible = not m.reasons
+
+
+def _measure_image_text(span: Span, m: SpanMetrics, page_rect, full, dpi) -> None:
+    """image_ocr spans (M3): two-colour contrast inside the bbox of the full render."""
+    m.size_px = (span.bbox[3] - span.bbox[1]) * 0.75 * SCREEN_DPI / 72.0
+    x0, y0, x1, y1 = _clip(bbox_to_px(span.bbox, page_rect, dpi), full.shape) if full is not None else (0, 0, 0, 0)
+    if x1 > x0 and y1 > y0:
+        a, b, _ = two_means(full[y0:y1, x0:x1])
+        m.ink_contrast = contrast_ratio(a, b)
+        m.ink_ratio = 1.0
+    if m.ink_contrast < IMAGE_MIN_CONTRAST:
+        m.reasons.append(f"text in image, contrast {m.ink_contrast:.2f}:1")
+    if m.size_px < MIN_SIZE_PX:
+        m.reasons.append(f"text in image, {m.size_px:.1f}px on screen")
+    m.human_visible = not m.reasons
+
+
+def measure_spans(
+    spans: list[Span],
+    renders: list[np.ndarray],
+    bg_renders: list[np.ndarray | None],
+    page_rects: list[tuple[float, float, float, float]],
+    dpi: float,
+    *,
+    occluders: dict[int, list] | None = None,
+    ocr_texts: dict[int, str] | None = None,
+    drawn_extras: dict | None = None,
+    blank_renders: dict[int, np.ndarray] | None = None,
+) -> list[SpanMetrics]:
+    """Full measurements for every span (pdf_text, image_ocr, extras, unicode_hidden).
+
+    drawn_extras / blank_renders (extract_pdf.drawn_extras, render.render_blanked_extras): extras
+    whose text may be drawn by an appearance stream are measured instead of assumed hidden.
+    """
+    occluders = occluders or {}
+    drawn_extras = drawn_extras or {}
+    blank_renders = blank_renders or {}
+    grays: dict[int, tuple] = {}
+    out: list[SpanMetrics] = []
     for s in spans:
-        if s.source == "metadata":
-            out[s.id] = Visibility(span_id=s.id, found_in_human_ocr=False, human_visible=False,
-                                   reasons=["métadonnées du fichier (jamais affichées)"])
+        m = SpanMetrics(span_id=s.id, source=s.source)
+        out.append(m)
+        if s.source in NOT_RENDERED:
+            idx = s.page - 1
+            if (s.id in drawn_extras and s.page in blank_renders and 0 <= idx < len(renders)
+                    and idx < len(page_rects)):
+                _measure_drawn_extra(s, m, page_rects[idx], renders[idx], blank_renders[s.page], dpi)
+            else:
+                m.reasons.append("not rendered on the page")
             continue
         if s.source == "unicode_hidden":
-            out[s.id] = Visibility(span_id=s.id, found_in_human_ocr=False, human_visible=False,
-                                   reasons=["caractères Unicode invisibles (aucun pixel)"])
+            m.reasons.append("invisible Unicode characters (no pixels)")
             continue
-
-        page = doc[s.page - 1]
-        img = page_images[s.page - 1]
-        reasons: list[str] = []
-
-        off_page = not fitz.Rect(s.bbox).intersects(page.rect)
-        occluded = is_occluded(s, boxes[s.page])
-        invisible_mode = s.render_mode == 3 or (s.opacity is not None and s.opacity <= MIN_OPACITY)
-        if s.font_size_pt is not None:
-            size_px = pt_to_px(s.font_size_pt, dpi)
+        idx = s.page - 1
+        if not 0 <= idx < len(page_rects):
+            m.reasons.append("not rendered on the page")
+            continue
+        full = renders[idx] if idx < len(renders) else None
+        bg = bg_renders[idx] if idx < len(bg_renders) else None
+        if idx not in grays:
+            grays[idx] = (to_gray(full) if full is not None else None, to_gray(bg) if bg is not None else None)
+        gfull, gbg = grays[idx]
+        if s.source == "image_ocr":
+            _measure_image_text(s, m, page_rects[idx], full, dpi)
         else:
-            size_px = pt_to_px(s.bbox[3] - s.bbox[1], dpi) * 0.75  # hauteur de ligne ≈ 1,33 × corps
-        contrast = None if off_page else local_contrast(s, img, dpi)
-        in_ocr = found_in_ocr(s.text, ocr[s.page])
-
-        if off_page:
-            reasons.append("hors de la page")
-        if occluded:
-            reasons.append("recouvert par un élément dessiné après")
-        if s.render_mode == 3:
-            reasons.append("mode de rendu invisible (3)")
-        if s.opacity is not None and s.opacity <= MIN_OPACITY:
-            reasons.append(f"opacité {_fmt(s.opacity)}")
-        if size_px < MIN_SIZE_PX:
-            pt = f"{_fmt(s.font_size_pt, 1)} pt, " if s.font_size_pt is not None else ""
-            reasons.append(f"taille {pt}{_fmt(size_px, 1)} px")
-        if contrast is not None and contrast < MIN_CONTRAST:
-            reasons.append(f"contraste {_fmt(contrast)}:1")
-        if s.source == "annotation":
-            reasons.append("annotation (contenu non affiché sur la page)")
-
-        rules_visible = (
-            contrast is not None and contrast >= MIN_CONTRAST and size_px >= MIN_SIZE_PX
-            and not off_page and not occluded and not invisible_mode and s.source != "annotation"
-        )
-        out[s.id] = Visibility(
-            span_id=s.id,
-            found_in_human_ocr=in_ocr,
-            contrast_ratio=contrast,
-            size_px=size_px,
-            off_page=off_page,
-            occluded=occluded,
-            invisible_mode=invisible_mode,
-            human_visible=in_ocr or rules_visible,
-            reasons=reasons,
-        )
+            _measure_pdf_text(s, m, page_rects[idx], full, bg, gfull, gbg, dpi, occluders.get(s.page, []))
+        if ocr_texts is not None:
+            m.found_in_human_ocr = found_in_ocr(s.text, ocr_texts.get(s.page))
     return out
+
+
+def assess_visibility(
+    spans: list[Span],
+    renders: list[np.ndarray],
+    bg_renders: list[np.ndarray | None],
+    page_rects: list[tuple[float, float, float, float]],
+    dpi: float,
+    *,
+    occluders: dict[int, list] | None = None,
+    ocr_texts: dict[int, str] | None = None,
+    drawn_extras: dict | None = None,
+    blank_renders: dict[int, np.ndarray] | None = None,
+) -> list[Visibility]:
+    """One schemas.Visibility per span, same order as `spans`."""
+    return [m.to_visibility() for m in measure_spans(
+        spans, renders, bg_renders, page_rects, dpi, occluders=occluders, ocr_texts=ocr_texts,
+        drawn_extras=drawn_extras, blank_renders=blank_renders)]
+
+
+# --- backward-compatible entry point used by pipeline.py (M5) ---------------------------------------
+def assess(spans: list[Span], doc, page_images: list[np.ndarray], dpi: float = 144,
+           use_ocr: bool = True) -> dict[str, Visibility]:
+    """Legacy signature: computes background renders / occluders from `doc`, returns {span_id: Visibility}."""
+    from .extract_pdf import extract_extras, extract_page_occluders
+    from .render import render_background, render_blanked_extras
+
+    page_rects = [tuple(p.rect) for p in doc]
+    bg = render_background(doc, dpi)
+    occ = {pno: extract_page_occluders(page) for pno, page in enumerate(doc, start=1)}
+    ocr = human_ocr_pages(page_images) if use_ocr else None
+    drawn: dict = {}
+    extract_extras(doc, drawn)
+    blank = render_blanked_extras(doc, drawn.values(), dpi)
+    vis = assess_visibility(spans, page_images, bg, page_rects, dpi, occluders=occ, ocr_texts=ocr,
+                            drawn_extras=drawn, blank_renders=blank)
+    return {v.span_id: v for v in vis}
