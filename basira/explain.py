@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import base64
 import io
+from functools import lru_cache
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from .render import DEFAULT_DPI, pt_to_px
 from .schemas import Finding, Visibility
@@ -33,16 +34,43 @@ def sentence(vis: Visibility, source: str, label: str, prob: float) -> str:
     return f"{why[0].upper()}{why[1:]} [{SOURCE_FR.get(source, source)}] — {INTENT_FR[label]} ({p})"
 
 
+@lru_cache(maxsize=4)
+def _font(size: int):
+    for name in ("DejaVuSans-Bold.ttf", "arialbd.ttf", "Arial Bold.ttf", "DejaVuSans.ttf", "arial.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def _badge(draw: ImageDraw.ImageDraw, x: float, y: float, label: str, rgb: tuple[int, int, int], size: int) -> None:
+    """Pastille numérotée (même numéro que dans la liste des constats de l'interface)."""
+    font = _font(size)
+    tw = draw.textlength(label, font=font)
+    pad = max(size // 4, 2)
+    draw.rounded_rectangle([x, y, x + tw + 2 * pad, y + size + 2 * pad], radius=pad + 2, fill=(*rgb, 255))
+    draw.text((x + pad, y + pad - 1), label, fill=(255, 255, 255, 255), font=font)
+
+
 def overlay(page_images: list[np.ndarray], findings: list[Finding], dpi: int = DEFAULT_DPI) -> list[str]:
-    """Une image PNG (base64) par page, constats 🟠/🔴 encadrés."""
+    """Une image PNG (base64) par page, constats 🟠/🔴 encadrés et numérotés.
+
+    La numérotation suit l'ordre des constats 🟠/🔴 dans `findings` (celui de la liste affichée au RH).
+    Les constats sans emplacement sur la page (métadonnées, page 0) sont listés dans un bandeau en haut
+    de la page 1 : sans cela ils n'auraient aucune preuve visuelle.
+    """
+    suspicious = [f for f in findings if f.severity != "green"]
+    number = {id(f): i for i, f in enumerate(suspicious, start=1)}
+    size = max(int(dpi / 8), 10)  # ≈ 15 px à 120 dpi
     out = []
     for pno, img in enumerate(page_images, start=1):
         im = Image.fromarray(img).convert("RGBA")
         layer = Image.new("RGBA", im.size, (0, 0, 0, 0))
         draw = ImageDraw.Draw(layer)
         w, h = im.size
-        for f in findings:
-            if f.page != pno or f.severity == "green":
+        for f in suspicious:
+            if f.page != pno:
                 continue
             x0, y0, x1, y1 = (pt_to_px(v, dpi) for v in f.bbox)
             # Texte hors page : on le ramène au bord pour qu'il reste montrable.
@@ -51,6 +79,19 @@ def overlay(page_images: list[np.ndarray], findings: list[Finding], dpi: int = D
             x1, y1 = max(x1, x0 + 4), max(y1, y0 + 4)
             r, g, b = COLORS[f.severity]
             draw.rectangle([x0 - 2, y0 - 2, x1 + 2, y1 + 2], fill=(r, g, b, 60), outline=(r, g, b, 255), width=3)
+            by = y0 - size - 10 if y0 - size - 10 >= 0 else y1 + 4  # pastille au-dessus, sinon en dessous
+            _badge(draw, max(x0 - 2, 0), min(by, h - size - 6), str(number[id(f)]), (r, g, b), size)
+
+        unplaced = [f for f in suspicious if f.page == 0] if pno == 1 else []
+        if unplaced:
+            line_h = size + 10
+            draw.rectangle([0, 0, w, line_h * len(unplaced) + 8], fill=(255, 255, 255, 235))
+            for i, f in enumerate(unplaced):
+                r, g, b = COLORS[f.severity]
+                y = 4 + i * line_h
+                _badge(draw, 6, y, str(number[id(f)]), (r, g, b), size - 2)
+                text = f"{SOURCE_FR.get(f.source, f.source)} (hors page) : « {f.hidden_text[:90]} »"
+                draw.text((6 + 3 * size, y + 2), text, fill=(r, g, b, 255), font=_font(size - 2))
         buf = io.BytesIO()
         Image.alpha_composite(im, layer).convert("RGB").save(buf, format="PNG", optimize=True)
         out.append(base64.b64encode(buf.getvalue()).decode())
