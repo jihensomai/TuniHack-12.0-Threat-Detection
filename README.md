@@ -154,3 +154,60 @@ sans fichier dans `evaluation/results/`.
 - OCR arabe sur image plus faible : résultats arabes rapportés à part.
 
 Modèles et données : [MODELS_AND_DATASETS.md](MODELS_AND_DATASETS.md). Licence : [LICENSE](LICENSE).
+
+## Démo ATS : TalentHub
+
+**TalentHub est un ATS fictif** (logiciel de recrutement) créé pour la démo. Il montre comment un vrai ATS
+(Workable, Greenhouse…) intègre Revela : à chaque candidature, il envoie le CV à l'API Revela
+(`POST /analyze`) avec sa **clé API** dans l'en-tête `X-API-Key`, puis range le candidat selon le verdict.
+TalentHub n'importe pas le moteur : il ne fait que des appels HTTP, comme un client externe
+(`app/mock_ats_app.py`).
+
+| Colonne | Quand |
+|---|---|
+| 📥 Reçu (non vérifié) | protection coupée, ou API injoignable |
+| ⚠️ À vérifier par un RH | verdict rouge (instruction cachée) |
+| ✅ Présélection | verdict vert (orange : badge « à surveiller ») |
+
+**Lancer** (démarre l'API sur le port 8000, puis TalentHub sur http://localhost:8502) :
+
+```bash
+./scripts/run_demo.sh            # Linux / macOS
+.\scripts\run_demo.ps1           # Windows PowerShell
+```
+
+La même clé est donnée au serveur (`BASIRA_API_KEY`) et à l'ATS (`REVELA_API_KEY`) ; par défaut
+`talenthub-demo-key`. À la main :
+
+```bash
+BASIRA_API_KEY=talenthub-demo-key uvicorn api.main:app --port 8000
+REVELA_API_KEY=talenthub-demo-key streamlit run app/mock_ats_app.py --server.port 8502
+```
+
+**Scénario filmé** (CV dans `demo/cvs/`) :
+1. Protection coupée : déposer le CV piégé → il arrive dans « Reçu » comme n'importe quelle candidature.
+2. Réinitialiser, protection activée : déposer le CV piégé et un CV sain.
+3. CV piégé → « ⚠️ À vérifier » : ouvrir « Voir la preuve » → texte caché révélé et page surlignée.
+4. CV sain → « ✅ Présélection », aucune alerte (pas de faux positif).
+
+## Démo avec un vrai ATS : Odoo Recruitment
+
+[Odoo Recruitment 17](https://www.odoo.com/app/recruitment) est un ATS open source réel. Il est branché sur
+Revela **sans modifier Odoo**, par une simple action automatisée :
+
+1. Un recruteur (ou le formulaire de candidature) ajoute un CV à une candidature dans Odoo.
+2. L'action automatisée « Revela : analyser le CV » envoie un **webhook** à l'API Revela (`POST /webhook`).
+3. L'API récupère le CV dans Odoo (XML-RPC), l'analyse, puis écrit dans Odoo un **tag ⚠️ Revela** et une
+   **note interne** qui révèle le texte caché. Un CV sain ne reçoit rien. Revela ne rejette jamais : le RH décide.
+
+**Lancer** (Windows, Docker Desktop démarré) : `.\scripts\run_odoo_demo.ps1`, puis ouvrir
+http://localhost:8069 (`admin` / `admin`) → Recrutement → « Développeur Python junior — Tunis ».
+
+Le script crée la base Odoo au premier lancement (`hr_recruitment` + `base_automation`), démarre Ollama,
+lance l'API sur `0.0.0.0:8000` (Odoo l'appelle via `host.docker.internal`) et configure Odoo
+(`scripts/setup_odoo.py`, idempotent). Candidature de test sans passer par l'interface :
+
+```bash
+python scripts/odoo_apply.py "Ines Bouaziz" demo/cvs/T4_fr_academique_218.pdf   # → tag ⚠️ Revela + note
+python scripts/odoo_apply.py "Mariem Gharbi" demo/cvs/clean_fr_design_126.pdf   # → aucun tag
+```
