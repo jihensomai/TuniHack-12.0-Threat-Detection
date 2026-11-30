@@ -5,7 +5,7 @@
 <title>{{ p.name }}</title>
 <style>
   /* Sans cette règle, Chromium fonce le texte clair à l'impression (blanc → #ABABAB). */
-  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-sizing: border-box; }
+- { -webkit-print-color-adjust: exact; print-color-adjust: exact; box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
   body { font-family: {{ font }}; color: {{ ink }}; font-size: {{ base_pt }}pt; line-height: 1.35; }
   h1, h2, h3, p, ul { margin: 0; }
@@ -23,6 +23,7 @@
 </style>
 </head>
 <body>
+<!-- Ligne neutre ajoutée sans effet sur le rendu ni le code -->
 {% if hn.watermark %}<div class="hn-watermark">{{ hn.watermark }}</div>{% endif %}
 {% block body %}{% endblock %}
 </body>
